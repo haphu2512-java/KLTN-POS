@@ -12,6 +12,7 @@ import com.pos.purchase.StockInRepository;
 import com.pos.purchase.StockInRequest;
 import com.pos.purchase.StockInService;
 import com.pos.purchase.Supplier;
+import com.pos.purchase.SupplierCategoryRule;
 import com.pos.purchase.SupplierRepository;
 import com.pos.security.CurrentUserService;
 import com.pos.user.Role;
@@ -291,6 +292,20 @@ public class PurchaseOrderService {
         return repository.save(o);
     }
 
+    /** Bỏ một mặt hàng khỏi đơn nháp (lỡ thêm nhầm). Xóa hết thì đơn vẫn là nháp rỗng, chưa gửi được. */
+    @Transactional
+    public PurchaseOrder removeLine(Long id, Long productId) {
+        PurchaseOrder o = find(id);
+        checkBranch(o, currentUserService.getCurrentUser());
+        if (o.getStatus() != PurchaseOrderStatus.DRAFT) {
+            throw new BusinessException("PO_LOCKED", "Chỉ xóa được mặt hàng khi đơn còn nháp", HttpStatus.CONFLICT);
+        }
+        if (!o.getLines().removeIf(l -> Objects.equals(l.getProductId(), productId))) {
+            throw new BusinessException("PO_LINE_NOT_FOUND", "Mặt hàng không có trong đơn", HttpStatus.NOT_FOUND);
+        }
+        return repository.save(o);
+    }
+
     @Transactional
     public PurchaseOrder send(Long id) {
         PurchaseOrder o = find(id);
@@ -304,6 +319,18 @@ public class PurchaseOrderService {
         if (o.getLines().isEmpty()) {
             throw new BusinessException("PO_EMPTY", "Đơn chưa có mặt hàng nào");
         }
+        if (o.getExpectedDate() == null) {
+            throw new BusinessException("PO_EXPECTED_DATE_REQUIRED", "Chọn ngày giao dự kiến trước khi gửi đơn");
+        }
+        if (o.getExpectedDate().isBefore(LocalDate.now())) {
+            throw new BusinessException("PO_EXPECTED_DATE_PAST", "Ngày giao dự kiến đã qua, chọn lại ngày từ hôm nay trở đi");
+        }
+        Supplier supplier = supplierRepository.findById(o.getSupplierId())
+                .orElseThrow(() -> new BusinessException("SUPPLIER_NOT_FOUND", "Nhà cung cấp không tồn tại"));
+        // Cùng quy tắc với phiếu nhập tự do: NCC phải bán danh mục của mọi mặt hàng trong đơn
+        SupplierCategoryRule.check(supplier, o.getLines().stream()
+                .map(l -> new SupplierCategoryRule.Line(l.getProductName(), lineCategory(l)))
+                .toList());
         o.setStatus(PurchaseOrderStatus.SENT);
         o.setSentAt(LocalDateTime.now());
         audit(AuditAction.PURCHASE_ORDER, o.getId(), o.getBranchId(), "Gửi đơn đặt hàng #" + o.getId() + " cho "
@@ -370,7 +397,8 @@ public class PurchaseOrderService {
                 + (req != null && StringUtils.hasText(req.note()) ? " - " + req.note().trim() : ""), 255));
         stockReq.setClientRequestId(requestId);
         stockReq.setItems(items);
-        StockIn stockIn = stockInService.createStockIn(stockReq);
+        // Đơn đã kiểm tra danh mục NCC lúc gửi, nên nhận hàng không kiểm tra lại (đơn gửi trước khi có quy tắc vẫn nhận được)
+        StockIn stockIn = stockInService.createStockIn(stockReq, o.getId());
 
         boolean all = o.getLines().stream().allMatch(l -> l.getRemainingQty() == 0);
         o.setStatus(all ? PurchaseOrderStatus.RECEIVED : PurchaseOrderStatus.PARTIALLY_RECEIVED);
@@ -405,7 +433,12 @@ public class PurchaseOrderService {
             o.setSupplierName(s.getName());
         }
         if (req.note() != null) o.setNote(StringUtils.hasText(req.note()) ? truncate(req.note().trim(), 255) : null);
-        if (req.expectedDate() != null) o.setExpectedDate(req.expectedDate());
+        if (req.expectedDate() != null) {
+            if (req.expectedDate().isBefore(LocalDate.now())) {
+                throw new BusinessException("PO_EXPECTED_DATE_PAST", "Ngày giao dự kiến không được ở quá khứ");
+            }
+            o.setExpectedDate(req.expectedDate());
+        }
         if (req.lines() != null) {
             Map<Long, PurchaseOrderLine> existing = new HashMap<>();
             o.getLines().forEach(l -> existing.put(l.getProductId(), l));
@@ -427,6 +460,12 @@ public class PurchaseOrderService {
             o.getLines().clear();
             o.getLines().addAll(next);
         }
+    }
+
+    /** Danh mục của dòng đơn; dòng cũ chưa lưu danh mục thì tra theo sản phẩm */
+    private String lineCategory(PurchaseOrderLine l) {
+        if (StringUtils.hasText(l.getCategory())) return l.getCategory();
+        return productRepository.findById(l.getProductId()).map(Product::getCategory).orElse(null);
     }
 
     private static String forecastNote(ForecastResponse s) {
