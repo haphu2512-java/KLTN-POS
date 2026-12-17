@@ -289,11 +289,11 @@
 }
 
 @media print {
-  body * {
+  body.printing-shift-modal * {
     visibility: hidden;
   }
-  .modal-dialog,
-  .modal-dialog * {
+  body.printing-shift-modal .modal-dialog,
+  body.printing-shift-modal .modal-dialog * {
     visibility: visible;
   }
 }

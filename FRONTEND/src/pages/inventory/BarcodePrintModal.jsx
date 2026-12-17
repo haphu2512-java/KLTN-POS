@@ -3,6 +3,7 @@ import { Modal, Button, BarcodeView } from '../../components/common';
 import { formatCurrency } from '../../utils/formatters';
 import { exportToCsv } from '../../utils/exportCsv';
 import { playBeep } from '../../utils/audio';
+import { printWithScope } from '../../utils/printScope';
 import './BarcodePrintModal.css';
 import { toast } from '../../components/common/toastStore';
 
@@ -64,7 +65,7 @@ export default function BarcodePrintModal({
   }, [displayProducts, copiesPerItem]);
 
   const handlePrint = () => {
-    window.print();
+    printWithScope('printing-barcode');
   };
 
   const handleExportCsv = () => {

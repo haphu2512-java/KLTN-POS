@@ -3,6 +3,7 @@ import { Modal, Button, Input } from '../../components/common';
 import { formatCurrency, formatDateTime } from '../../utils/formatters';
 import { shiftService } from '../../services/shiftService';
 import { staffService } from '../../services/staffService';
+import { printWithScope } from '../../utils/printScope';
 import '../shifts/ShiftsPage.css';
 
 const toTime = (t) => (t ? String(t).slice(0, 5) : '');
@@ -287,7 +288,7 @@ function CloseShift({ isOpen, onClose, current, onChanged }) {
         maxWidth="460px"
         footer={
           <>
-            <Button variant="secondary" onClick={() => window.print()}>In phiếu</Button>
+            <Button variant="secondary" onClick={() => printWithScope('printing-shift-modal')}>In phiếu</Button>
             <Button variant="primary" onClick={onClose}>Xong</Button>
           </>
         }

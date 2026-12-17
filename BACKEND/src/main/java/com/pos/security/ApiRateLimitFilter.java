@@ -20,15 +20,18 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Giới hạn số request /api/** mỗi phút theo địa chỉ IP (cửa sổ cố định 60 giây), chống spam và dò quét API.
- * Đếm trong bộ nhớ vì cả cửa hàng chỉ có một backend. api.rate-limit.per-minute = 0 thì tắt.
+ * Giới hạn số request /api/** mỗi phút theo địa chỉ IP (cửa sổ cố định 60
+ * giây), chống spam và dò quét API.
+ * Đếm trong bộ nhớ vì cả cửa hàng chỉ có một backend. api.rate-limit.per-minute
+ * = 0 thì tắt.
  * Đăng nhập sai còn có khóa riêng theo tài khoản (LoginAttemptService).
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 10)
 public class ApiRateLimitFilter extends OncePerRequestFilter {
 
-    private record Window(long minute, AtomicInteger count) {}
+    private record Window(long minute, AtomicInteger count) {
+    }
 
     private final Map<String, Window> windows = new ConcurrentHashMap<>();
     private final int perMinute;
@@ -54,8 +57,8 @@ public class ApiRateLimitFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         long minute = clock.millis() / 60_000;
         String ip = request.getRemoteAddr();
-        Window w = windows.compute(ip, (k, old) ->
-                old == null || old.minute() != minute ? new Window(minute, new AtomicInteger()) : old);
+        Window w = windows.compute(ip,
+                (k, old) -> old == null || old.minute() != minute ? new Window(minute, new AtomicInteger()) : old);
         int used = w.count().incrementAndGet();
 
         if (used > perMinute) {

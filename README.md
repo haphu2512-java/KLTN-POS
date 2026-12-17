@@ -91,14 +91,14 @@ Ba vai trò: `ADMIN`, `MANAGER`, `STAFF`. Thu ngân và thủ kho cũ đã gộp
 Database mới chỉ có 8 sản phẩm mẫu. Muốn có 1.949 sản phẩm Bách Hóa Xanh thì nạp `data/bhx/import_bhx_data.sql` sau khi backend đã chạy lần đầu (script này **xóa sạch** bảng `product` và `inventory` rồi nạp lại):
 
 ```bash
-docker exec -i pos-mysql mysql -uroot -p"$DB_ROOT_PASSWORD" pos_inventory < data/bhx/import_bhx_data.sql
+docker exec -i pos-mysql mysql -uroot -proot pos_inventory < data/bhx/import_bhx_data.sql
 ```
 
 ### Dữ liệu mẫu đầy đủ ~6 tháng (để demo, bảo vệ khóa luận)
 Database mới chưa có giao dịch nên Báo cáo, Dự báo AI, Ca làm, Đặt hàng... đều trống. Nạp bộ dữ liệu mẫu chạy liên tục tới đúng lúc chạy lệnh (hóa đơn có giờ cao điểm, cuối tuần, ngày lễ, mùa vụ; khách thành viên tích/đổi điểm; khuyến mãi theo dịp; trả hàng; ca làm khớp két; đặt hàng NCC + phiếu nhập có hạn dùng; kiểm kê; lịch phân ca tới 31/12; nhật ký):
 
 ```bash
-docker exec -i pos-mysql mysql -uroot -p"$DB_ROOT_PASSWORD" --default-character-set=utf8mb4 pos_inventory < data/demo/du_lieu_mau_day_du.sql
+docker exec -i pos-mysql mysql -uroot -proot --default-character-set=utf8mb4 pos_inventory < data/demo/du_lieu_mau_day_du.sql
 ```
 
 Chạy sau khi backend đã chạy lần đầu và đã nạp BHX + NCC. Chạy lại nhiều lần được, chỉ thay dữ liệu mẫu, không đụng giao dịch thật. Chạy lại vào tối hôm trước buổi báo cáo để số liệu kéo tới đúng ngày. Chi tiết ở [`setup.md`](setup.md#nạp-dữ-liệu-mẫu-đầy-đủ-để-demo-tùy-chọn).
