@@ -45,6 +45,7 @@ __pycache__/
 .Python
 env/
 venv/
+.venv/
 ENV/
 env.bak/
 venv.bak/
@@ -52,6 +53,7 @@ venv.bak/
 *.pkl
 *.h5
 *.onnx
+AI_FORECAST/forecast.json
 
 # --- Logs ---
 logs/
