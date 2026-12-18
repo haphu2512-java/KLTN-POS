@@ -333,7 +333,7 @@ class ApiSecurityIntegrationTest {
         mvc.perform(post("/api/invoices/" + invoiceId + "/returns").header("Authorization", cashierToken)
                         .contentType(MediaType.APPLICATION_JSON).content(withToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.returnRecord.approvedBy").value(manager.getId()));
+                .andExpect(jsonPath("$.data.invoiceReturn.approvedBy").value(manager.getId()));
         // Mã duyệt chỉ dùng một lần
         mvc.perform(post("/api/invoices/" + invoiceId + "/returns").header("Authorization", cashierToken)
                         .contentType(MediaType.APPLICATION_JSON).content(withToken))
