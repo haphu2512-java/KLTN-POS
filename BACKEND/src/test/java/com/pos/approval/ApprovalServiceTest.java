@@ -31,7 +31,7 @@ class ApprovalServiceTest {
     @BeforeEach
     void setUp() {
         LoginAttemptService attempts = new LoginAttemptService(3, 15);
-        service = new ApprovalService(userRepository, encoder, attempts, BigDecimal.valueOf(5));
+        service = new ApprovalService(userRepository, encoder, attempts);
         manager = User.builder().id(8L).username("manager").fullName("Chị Quản Lý").role(Role.MANAGER)
                 .branchIds(Set.of(1L)).active(true).password(encoder.encode("secret"))
                 .approvalPinHash(encoder.encode("2468")).build();
@@ -40,33 +40,23 @@ class ApprovalServiceTest {
     }
 
     @Test
-    @DisplayName("Hạn mức 5%: chỉ thu ngân vượt mức mới cần duyệt")
-    void limitAppliesToCashierOnly() {
-        BigDecimal subtotal = BigDecimal.valueOf(100000);
-        assertEquals(BigDecimal.valueOf(5000), service.cashierDiscountLimit(subtotal));
-        assertFalse(service.requiresDiscountApproval(cashier, BigDecimal.valueOf(5000), subtotal));
-        assertTrue(service.requiresDiscountApproval(cashier, BigDecimal.valueOf(5001), subtotal));
-        assertFalse(service.requiresDiscountApproval(manager, BigDecimal.valueOf(90000), subtotal));
-    }
-
-    @Test
-    @DisplayName("PIN đúng cấp mã duyệt dùng một lần, gắn với thu ngân, chi nhánh và số tiền")
+    @DisplayName("PIN đúng cấp mã duyệt hoàn trả dùng một lần, gắn với thu ngân, chi nhánh và số tiền")
     void grantIsSingleUseAndScoped() {
-        ApprovalService.GrantResult grant = service.approveDiscount(cashier, "manager", "2468", BigDecimal.valueOf(20000));
+        ApprovalService.GrantResult grant = service.approveRefund(cashier, "manager", "2468", BigDecimal.valueOf(20000));
         assertEquals("Chị Quản Lý", grant.approverName());
 
-        assertEquals(8L, service.checkDiscountApproval(grant.token(), cashier, 1L, BigDecimal.valueOf(20000)));
+        assertEquals(8L, service.checkRefundApproval(grant.token(), cashier, 1L, BigDecimal.valueOf(20000)));
         assertThrows(BusinessException.class,
-                () -> service.checkDiscountApproval(grant.token(), cashier, 1L, BigDecimal.valueOf(20001)), "Vượt số đã duyệt");
+                () -> service.checkRefundApproval(grant.token(), cashier, 1L, BigDecimal.valueOf(20001)), "Vượt số đã duyệt");
         assertThrows(BusinessException.class,
-                () -> service.checkDiscountApproval(grant.token(), cashier, 2L, BigDecimal.valueOf(100)), "Sai chi nhánh");
+                () -> service.checkRefundApproval(grant.token(), cashier, 2L, BigDecimal.valueOf(100)), "Sai chi nhánh");
         User other = User.builder().id(9L).role(Role.STAFF).currentBranchId(1L).build();
         assertThrows(BusinessException.class,
-                () -> service.checkDiscountApproval(grant.token(), other, 1L, BigDecimal.valueOf(100)), "Thu ngân khác");
+                () -> service.checkRefundApproval(grant.token(), other, 1L, BigDecimal.valueOf(100)), "Thu ngân khác");
 
         service.markUsed(grant.token());
         assertThrows(BusinessException.class,
-                () -> service.checkDiscountApproval(grant.token(), cashier, 1L, BigDecimal.valueOf(100)), "Đã dùng");
+                () -> service.checkRefundApproval(grant.token(), cashier, 1L, BigDecimal.valueOf(100)), "Đã dùng");
     }
 
     @Test
@@ -74,11 +64,11 @@ class ApprovalServiceTest {
     void wrongPinRejectedThenLocked() {
         for (int i = 0; i < 3; i++) {
             BusinessException ex = assertThrows(BusinessException.class,
-                    () -> service.approveDiscount(cashier, "manager", "0000", BigDecimal.TEN));
+                    () -> service.approveRefund(cashier, "manager", "0000", BigDecimal.TEN));
             assertEquals("APPROVAL_PIN_INVALID", ex.getCode());
         }
         BusinessException locked = assertThrows(BusinessException.class,
-                () -> service.approveDiscount(cashier, "manager", "2468", BigDecimal.TEN));
+                () -> service.approveRefund(cashier, "manager", "2468", BigDecimal.TEN));
         assertEquals("AUTH_TOO_MANY_ATTEMPTS", locked.getCode());
     }
 
@@ -89,13 +79,13 @@ class ApprovalServiceTest {
                 .active(true).approvalPinHash(encoder.encode("1357")).build();
         when(userRepository.findByUsername("m2")).thenReturn(Optional.of(otherBranch));
         assertEquals("APPROVAL_BRANCH_FORBIDDEN", assertThrows(BusinessException.class,
-                () -> service.approveDiscount(cashier, "m2", "1357", BigDecimal.TEN)).getCode());
+                () -> service.approveRefund(cashier, "m2", "1357", BigDecimal.TEN)).getCode());
 
         User cashier2 = User.builder().id(11L).username("c2").role(Role.STAFF).active(true)
                 .approvalPinHash(encoder.encode("1111")).build();
         when(userRepository.findByUsername("c2")).thenReturn(Optional.of(cashier2));
         assertEquals("APPROVAL_PIN_INVALID", assertThrows(BusinessException.class,
-                () -> service.approveDiscount(cashier, "c2", "1111", BigDecimal.TEN)).getCode());
+                () -> service.approveRefund(cashier, "c2", "1111", BigDecimal.TEN)).getCode());
     }
 
     @Test

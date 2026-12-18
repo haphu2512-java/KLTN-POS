@@ -8,14 +8,12 @@ import com.pos.common.BusinessException;
 import com.pos.user.Role;
 import com.pos.user.User;
 import com.pos.user.UserRepository;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -23,18 +21,18 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Duyệt tại quầy bằng PIN của quản lý.
- * Thu ngân giảm giá vượt hạn mức thì quản lý nhập tài khoản + PIN ngay trên máy POS; server cấp một mã duyệt
- * dùng một lần, gắn với thu ngân, chi nhánh và số tiền tối đa được duyệt, hết hạn sau vài phút.
+ * Duyệt tại quầy bằng PIN của quản lý (dùng cho thu ngân hoàn trả hàng).
+ * Quản lý nhập tài khoản + PIN ngay trên máy POS; server cấp một mã duyệt dùng một lần,
+ * gắn với thu ngân, chi nhánh và số tiền tối đa được duyệt, hết hạn sau vài phút.
  */
 @Service
 public class ApprovalService {
 
     private static final Duration GRANT_TTL = Duration.ofMinutes(5);
 
-    /** Việc cần quản lý duyệt; mã duyệt cho việc này không dùng được cho việc khác */
+    /** Việc cần quản lý duyệt */
     public enum Purpose {
-        DISCOUNT("giảm giá"), REFUND("hoàn trả");
+        REFUND("hoàn trả");
 
         final String label;
 
@@ -44,43 +42,22 @@ public class ApprovalService {
     }
 
     /** Một lần duyệt chưa dùng */
-    record Grant(Purpose purpose, Long approverId, Long requesterId, Long branchId, BigDecimal maxDiscount, Instant expiresAt) {}
+    record Grant(Purpose purpose, Long approverId, Long requesterId, Long branchId, BigDecimal maxAmount, Instant expiresAt) {}
 
     private final Map<String, Grant> grants = new ConcurrentHashMap<>();
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final LoginAttemptService loginAttemptService;
-    private final BigDecimal cashierMaxDiscountPercent;
 
     /** Nhật ký thao tác; để trống trong unit test dựng service bằng tay */
     @Autowired(required = false)
     private AuditService auditService;
 
-    private void audit(AuditAction action, String entityType, Object entityId, Long branchId, String summary) {
-        if (auditService != null) auditService.log(action, entityType, entityId, branchId, summary);
-    }
-
     public ApprovalService(UserRepository userRepository, PasswordEncoder passwordEncoder,
-                           LoginAttemptService loginAttemptService,
-                           @Value("${pos.discount.cashier-max-percent:5}") BigDecimal cashierMaxDiscountPercent) {
+                           LoginAttemptService loginAttemptService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.loginAttemptService = loginAttemptService;
-        this.cashierMaxDiscountPercent = cashierMaxDiscountPercent;
-    }
-
-    public BigDecimal getCashierMaxDiscountPercent() {
-        return cashierMaxDiscountPercent;
-    }
-
-    /** Số tiền thu ngân được tự giảm trên một hóa đơn có tạm tính subtotal */
-    public BigDecimal cashierDiscountLimit(BigDecimal subtotal) {
-        return subtotal.multiply(cashierMaxDiscountPercent).divide(BigDecimal.valueOf(100), 0, RoundingMode.FLOOR);
-    }
-
-    /** Chỉ thu ngân bị giới hạn; ADMIN/MANAGER tự chịu trách nhiệm khoản giảm của mình */
-    public boolean requiresDiscountApproval(User actor, BigDecimal discount, BigDecimal subtotal) {
-        return actor.getRole() == Role.STAFF && discount.compareTo(cashierDiscountLimit(subtotal)) > 0;
     }
 
     /** Quản lý tự đặt hoặc đổi PIN, phải nhập lại mật khẩu đăng nhập */
@@ -105,14 +82,9 @@ public class ApprovalService {
     }
 
     /**
-     * Quản lý nhập tài khoản + PIN trên máy của thu ngân để duyệt khoản giảm tối đa amount.
+     * Quản lý nhập PIN duyệt cho thu ngân hoàn trả tối đa amount.
      * Sai PIN nhiều lần thì khóa như đăng nhập sai (khóa theo tài khoản quản lý).
      */
-    public GrantResult approveDiscount(User requester, String approverUsername, String pin, BigDecimal amount) {
-        return approve(Purpose.DISCOUNT, requester, approverUsername, pin, amount);
-    }
-
-    /** Quản lý nhập PIN duyệt cho thu ngân hoàn trả tối đa amount */
     public GrantResult approveRefund(User requester, String approverUsername, String pin, BigDecimal amount) {
         return approve(Purpose.REFUND, requester, approverUsername, pin, amount);
     }
@@ -150,32 +122,7 @@ public class ApprovalService {
         String token = UUID.randomUUID().toString();
         Instant expiresAt = Instant.now().plus(GRANT_TTL);
         grants.put(token, new Grant(purpose, approver.getId(), requester.getId(), branchId, amount, expiresAt));
-        if (purpose == Purpose.DISCOUNT) {
-            audit(AuditAction.DISCOUNT_APPROVED, "USER", requester.getId(), branchId,
-                    displayName(approver) + " duyệt cho " + displayName(requester) + " giảm tối đa " + AuditService.money(amount));
-        }
         return new GrantResult(token, displayName(approver), amount, expiresAt);
-    }
-
-    /**
-     * Kiểm tra mã duyệt cho hóa đơn đang tạo, trả id quản lý đã duyệt. Chưa đánh dấu đã dùng:
-     * gọi {@link #markUsed} sau khi hóa đơn lưu thành công, để hóa đơn lỗi (thiếu tiền, hết hàng) không làm mất mã.
-     */
-    public Long checkDiscountApproval(String token, User requester, Long branchId, BigDecimal discount) {
-        Grant g = token == null ? null : grants.get(token);
-        if (g == null || g.purpose() != Purpose.DISCOUNT || Instant.now().isAfter(g.expiresAt())) {
-            throw new BusinessException("DISCOUNT_APPROVAL_REQUIRED",
-                    "Giảm giá vượt hạn mức " + cashierMaxDiscountPercent.stripTrailingZeros().toPlainString()
-                            + "% của thu ngân, cần quản lý nhập PIN duyệt", HttpStatus.FORBIDDEN);
-        }
-        if (!g.requesterId().equals(requester.getId()) || !java.util.Objects.equals(g.branchId(), branchId)) {
-            throw new BusinessException("DISCOUNT_APPROVAL_REQUIRED", "Mã duyệt không dành cho quầy này", HttpStatus.FORBIDDEN);
-        }
-        if (discount.compareTo(g.maxDiscount()) > 0) {
-            throw new BusinessException("DISCOUNT_APPROVAL_REQUIRED",
-                    "Số tiền giảm lớn hơn số quản lý đã duyệt, cần duyệt lại", HttpStatus.FORBIDDEN);
-        }
-        return g.approverId();
     }
 
     /** Kiểm tra mã duyệt hoàn trả của thu ngân, trả id quản lý đã duyệt; gọi {@link #markUsed} sau khi hoàn trả xong */
@@ -188,7 +135,7 @@ public class ApprovalService {
         if (!g.requesterId().equals(requester.getId()) || !java.util.Objects.equals(g.branchId(), branchId)) {
             throw new BusinessException("REFUND_APPROVAL_REQUIRED", "Mã duyệt không dành cho quầy này", HttpStatus.FORBIDDEN);
         }
-        if (refundAmount.compareTo(g.maxDiscount()) > 0) {
+        if (refundAmount.compareTo(g.maxAmount()) > 0) {
             throw new BusinessException("REFUND_APPROVAL_REQUIRED",
                     "Số tiền hoàn lớn hơn số quản lý đã duyệt, cần duyệt lại", HttpStatus.FORBIDDEN);
         }

@@ -151,8 +151,9 @@ public class InvoiceService {
         Long shiftSessionId = shiftService.resolveShiftForSale(actor, branchId);
 
         BigDecimal discount = req.getDiscount() != null ? req.getDiscount() : BigDecimal.ZERO;
-        if (discount.compareTo(BigDecimal.ZERO) < 0) {
-            throw new BusinessException("INVALID_DISCOUNT", "Giảm giá không được âm");
+        if (discount.compareTo(BigDecimal.ZERO) != 0) {
+            throw new BusinessException("MANUAL_DISCOUNT_DISABLED",
+                    "Không cho phép giảm giá tay; vui lòng áp dụng chương trình khuyến mãi hoặc đổi điểm");
         }
 
         Customer customer = null;
@@ -171,7 +172,7 @@ public class InvoiceService {
                 .customer(customer)
                 .employeeId(actor.getId())
                 .paymentMethod(req.getPaymentMethod())
-                .discount(discount)
+                .discount(BigDecimal.ZERO)
                 .note(req.getNote())
                 .clientRequestId(clientRequestId)
                 .shiftSessionId(shiftSessionId)
@@ -208,7 +209,7 @@ public class InvoiceService {
 
         invoice.setSubtotal(subtotal);
 
-        // Khuyến mãi tính trước tiên, trên tiền hàng; không tính vào hạn mức giảm tay của thu ngân
+        // Khuyến mãi tính trước tiên, trên tiền hàng
         BigDecimal promotionDiscount = BigDecimal.ZERO;
         if (req.getPromotionId() != null) {
             PromotionService.Applied applied = promotionService.applyToInvoice(
@@ -220,39 +221,21 @@ public class InvoiceService {
         }
         BigDecimal afterPromotion = subtotal.subtract(promotionDiscount);
 
-        if (discount.compareTo(afterPromotion) > 0) {
-            throw new BusinessException("INVALID_DISCOUNT", promotionDiscount.signum() > 0
-                    ? "Giảm giá không được lớn hơn tiền hàng sau khuyến mãi"
-                    : "Giảm giá không được lớn hơn tổng tiền hàng");
-        }
-        String discountReason = req.getDiscountReason() != null && !req.getDiscountReason().isBlank()
-                ? req.getDiscountReason().trim() : null;
-        invoice.setDiscountReason(discount.signum() > 0 ? discountReason : null);
-        // Thu ngân giảm vượt hạn mức: phải có lý do và mã duyệt từ PIN quản lý
-        String approvalToken = null;
-        if (approvalService.requiresDiscountApproval(actor, discount, subtotal)) {
-            if (discountReason == null) {
-                throw new BusinessException("DISCOUNT_REASON_REQUIRED", "Nhập lý do giảm giá");
-            }
-            approvalToken = req.getDiscountApprovalToken();
-            invoice.setDiscountApprovedBy(approvalService.checkDiscountApproval(approvalToken, actor, branchId, discount));
-        }
-        // Đổi điểm tính trên số tiền sau khuyến mãi và giảm tay; không tính vào hạn mức giảm của thu ngân
+        // Đổi điểm tính trên số tiền sau khuyến mãi
         LoyaltyPolicy loyalty = loyaltyService.getPolicy();
-        BigDecimal afterDiscount = afterPromotion.subtract(discount);
         if (redeemPoints > 0) {
             if (redeemPoints < loyalty.getMinRedeemPoints()) {
                 throw new BusinessException("INVALID_REDEEM",
                         "Mỗi lần đổi tối thiểu " + loyalty.getMinRedeemPoints() + " điểm");
             }
             int balance = customer.getPoints() != null ? customer.getPoints() : 0;
-            int maxRedeem = loyalty.maxRedeemable(afterDiscount, balance);
+            int maxRedeem = loyalty.maxRedeemable(afterPromotion, balance);
             if (redeemPoints > maxRedeem) {
                 throw new BusinessException("INVALID_REDEEM", "Hóa đơn này chỉ dùng được tối đa " + maxRedeem + " điểm");
             }
         }
         BigDecimal pointsDiscount = loyalty.valueOf(redeemPoints);
-        BigDecimal totalAmount = afterDiscount.subtract(pointsDiscount);
+        BigDecimal totalAmount = afterPromotion.subtract(pointsDiscount);
         invoice.setTotalAmount(totalAmount);
         int earnedPoints = customer != null ? loyalty.pointsEarnedFor(totalAmount) : 0;
         if (customer != null) {
@@ -280,14 +263,6 @@ public class InvoiceService {
             loyaltyService.redeem(customer, saved.getId(), redeemPoints, actor.getId());
             loyaltyService.earn(customer, saved.getId(), earnedPoints, actor.getId());
             saved.setCustomerPointsBalance(customer.getPoints());
-        }
-        approvalService.markUsed(approvalToken);
-        if (discount.signum() > 0) {
-            audit(AuditAction.INVOICE_DISCOUNT, "INVOICE", saved.getId(), branchId,
-                    "Hóa đơn #" + saved.getId() + " giảm tay " + AuditService.money(discount)
-                            + " / tiền hàng " + AuditService.money(subtotal)
-                            + (discountReason != null ? " - lý do: " + discountReason : "")
-                            + (saved.getDiscountApprovedBy() != null ? " (quản lý #" + saved.getDiscountApprovedBy() + " duyệt)" : ""));
         }
         return saved;
     }

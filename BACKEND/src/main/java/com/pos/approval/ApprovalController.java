@@ -16,19 +16,17 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/approvals")
 @RequiredArgsConstructor
-@Tag(name = "Approvals", description = "Quản lý nhập PIN duyệt tại quầy (giảm giá vượt hạn mức)")
+@Tag(name = "Approvals", description = "Quản lý nhập PIN duyệt tại quầy (hoàn trả hàng)")
 public class ApprovalController {
 
     private final ApprovalService approvalService;
     private final CurrentUserService currentUserService;
 
     @GetMapping("/policy")
-    @Operation(summary = "Hạn mức giảm giá của thu ngân và tài khoản hiện tại đã đặt PIN duyệt chưa")
+    @Operation(summary = "Kiểm tra tài khoản hiện tại đã đặt PIN duyệt chưa")
     public ResponseEntity<ApiResponse<Map<String, Object>>> policy() {
         User user = currentUserService.getCurrentUser();
-        return ResponseEntity.ok(ApiResponse.ok(Map.of(
-                "cashierMaxDiscountPercent", approvalService.getCashierMaxDiscountPercent(),
-                "hasPin", approvalService.hasPin(user))));
+        return ResponseEntity.ok(ApiResponse.ok(Map.of("hasPin", approvalService.hasPin(user))));
     }
 
     @PutMapping("/pin")
@@ -39,21 +37,13 @@ public class ApprovalController {
         return ResponseEntity.ok(ApiResponse.ok("Đã lưu PIN duyệt", null));
     }
 
-    @PostMapping("/discount")
-    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'STAFF')")
-    @Operation(summary = "Quản lý nhập tài khoản + PIN trên máy POS để duyệt giảm giá vượt hạn mức; trả mã duyệt dùng một lần (5 phút)")
-    public ResponseEntity<ApiResponse<ApprovalService.GrantResult>> approveDiscount(@RequestBody DiscountApprovalRequest req) {
-        return ResponseEntity.ok(ApiResponse.ok("Quản lý đã duyệt", approvalService.approveDiscount(
-                currentUserService.getCurrentUser(), req.approverUsername(), req.pin(), req.amount())));
-    }
-
     @PostMapping("/refund")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'STAFF')")
     @Operation(summary = "Quản lý nhập tài khoản + PIN trên máy POS để duyệt thu ngân hoàn trả tối đa amount; trả mã duyệt dùng một lần (5 phút)")
-    public ResponseEntity<ApiResponse<ApprovalService.GrantResult>> approveRefund(@RequestBody DiscountApprovalRequest req) {
+    public ResponseEntity<ApiResponse<ApprovalService.GrantResult>> approveRefund(@RequestBody ApprovalRequest req) {
         return ResponseEntity.ok(ApiResponse.ok("Quản lý đã duyệt", approvalService.approveRefund(
                 currentUserService.getCurrentUser(), req.approverUsername(), req.pin(), req.amount())));
     }
 
-    public record DiscountApprovalRequest(String approverUsername, String pin, BigDecimal amount) {}
+    public record ApprovalRequest(String approverUsername, String pin, BigDecimal amount) {}
 }

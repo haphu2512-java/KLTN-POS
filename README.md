@@ -254,7 +254,7 @@ cd AI_FORECAST && pip install -r requirements-dev.txt && python -m pytest   # xe
 ```
 BACKEND/src/main/java/com/pos/
 ├── PosBackendApplication.java
-├── approval/     # Quản lý nhập PIN duyệt tại quầy (giảm giá vượt hạn mức, hoàn trả)
+├── approval/     # Quản lý nhập PIN duyệt tại quầy (hoàn trả hàng)
 ├── assistant/    # Trợ lý hỏi đáp theo từ khóa
 ├── audit/        # AuditLog, AuditService (nhật ký thao tác), AuditController
 ├── auth/         # AuthController, LoginService (chọn chi nhánh khi đăng nhập), UserProfileResponse
@@ -359,9 +359,9 @@ Mọi API (trừ đăng nhập và `/api/scanner/ping`) cần header `Authorizat
 | POST | `/api/invoices/{id}/refund` | Hoàn trả cả hóa đơn (cộng kho, thu hồi điểm) |
 | GET | `/api/invoices/{id}/return-info` | Số lượng còn trả được từng món, hạn trả, tiền đã hoàn |
 | POST | `/api/invoices/{id}/returns` | Trả hàng một phần: `{ items: [{ detailId, quantity }], reason, approvalToken }` |
-| GET | `/api/approvals/policy` | Hạn mức giảm giá của thu ngân |
+| GET | `/api/approvals/policy` | Kiểm tra tài khoản hiện tại đã đặt PIN duyệt chưa |
 | PUT | `/api/approvals/pin` | Quản lý đặt PIN duyệt |
-| POST | `/api/approvals/discount`, `/api/approvals/refund` | Quản lý nhập PIN trên máy quầy, trả mã duyệt dùng một lần |
+| POST | `/api/approvals/refund` | Quản lý nhập PIN trên máy quầy duyệt hoàn trả, trả mã duyệt dùng một lần |
 
 ### Stock-In & Suppliers
 | Method | Endpoint | Mô tả |

@@ -273,8 +273,8 @@ class ApiSecurityIntegrationTest {
     }
 
     @Test
-    @DisplayName("Giảm giá vượt hạn mức: thu ngân bị chặn, quản lý nhập PIN thì bán được và hóa đơn ghi người duyệt")
-    void discountOverLimitNeedsManagerPin() throws Exception {
+    @DisplayName("Giảm giá tay bị chặn; thu ngân hoàn trả phải có PIN quản lý duyệt và mã chỉ dùng một lần")
+    void manualDiscountBlockedAndRefundNeedsManagerPin() throws Exception {
         User manager = userRepository.save(User.builder().username("pin_manager").password(passwordEncoder.encode("mgr-pass"))
                 .fullName("Quản lý PIN").role(Role.MANAGER).branchIds(TestAuth.branches(1L)).active(true).build());
         String managerToken = tokenFor("pin_manager");
@@ -285,46 +285,59 @@ class ApiSecurityIntegrationTest {
         mvc.perform(put("/api/approvals/pin").header("Authorization", managerToken)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"currentPassword\":\"mgr-pass\",\"pin\":\"2468\"}"))
                 .andExpect(status().isOk());
-        mvc.perform(get("/api/approvals/policy").header("Authorization", cashierToken))
+        mvc.perform(get("/api/approvals/policy").header("Authorization", managerToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.cashierMaxDiscountPercent").value(5));
+                .andExpect(jsonPath("$.data.hasPin").value(true));
 
-        ShiftTestData.assignNewStaff(staffRepository, assignmentRepository, 1L, 1, "NV giảm giá");
+        ShiftTestData.assignNewStaff(staffRepository, assignmentRepository, 1L, 1, "NV bán hàng");
         mvc.perform(post("/api/shifts/open").header("Authorization", cashierToken)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"workShiftId\":1,\"openingCash\":0,\"handoverReason\":\"test\"}"));
 
-        // 2 hộp sữa = 72.000đ, hạn mức 5% = 3.600đ; giảm 10.000đ phải có PIN
-        String sale = "{\"branchId\":1,\"paymentMethod\":\"CARD\",\"discount\":10000,\"discountReason\":\"Hộp móp\"%s,"
+        // Gửi giảm giá tay bị chặn ở cả thu ngân và quản lý
+        String manualDiscountSale = "{\"branchId\":1,\"paymentMethod\":\"CARD\",\"discount\":5000,"
                 + "\"items\":[{\"productId\":1,\"quantity\":2}]}";
         mvc.perform(post("/api/invoices").header("Authorization", cashierToken)
-                        .contentType(MediaType.APPLICATION_JSON).content(String.format(sale, "")))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("DISCOUNT_APPROVAL_REQUIRED"));
+                        .contentType(MediaType.APPLICATION_JSON).content(manualDiscountSale))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MANUAL_DISCOUNT_DISABLED"));
 
-        mvc.perform(post("/api/approvals/discount").header("Authorization", cashierToken)
+        // Tạo hóa đơn hợp lệ (2 hộp sữa = 72.000đ) để kiểm tra PIN duyệt hoàn trả
+        MvcResult sold = mvc.perform(post("/api/invoices").header("Authorization", cashierToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"approverUsername\":\"pin_manager\",\"pin\":\"0000\",\"amount\":10000}"))
+                        .content("{\"branchId\":1,\"paymentMethod\":\"CARD\",\"items\":[{\"productId\":1,\"quantity\":2}]}"))
+                .andExpect(status().isOk())
+                .andReturn();
+        Number invoiceId = JsonPath.read(sold.getResponse().getContentAsString(), "$.data.id");
+        Number detailId = JsonPath.read(sold.getResponse().getContentAsString(), "$.data.details[0].id");
+
+        String returnBody = "{\"items\":[{\"detailId\":" + detailId + ",\"quantity\":1}],\"reason\":\"Hộp móp\"%s}";
+        mvc.perform(post("/api/invoices/" + invoiceId + "/returns").header("Authorization", cashierToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(String.format(returnBody, "")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("REFUND_APPROVAL_REQUIRED"));
+
+        mvc.perform(post("/api/approvals/refund").header("Authorization", cashierToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"approverUsername\":\"pin_manager\",\"pin\":\"0000\",\"amount\":36000}"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("APPROVAL_PIN_INVALID"));
-        MvcResult granted = mvc.perform(post("/api/approvals/discount").header("Authorization", cashierToken)
+        MvcResult granted = mvc.perform(post("/api/approvals/refund").header("Authorization", cashierToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"approverUsername\":\"pin_manager\",\"pin\":\"2468\",\"amount\":10000}"))
+                        .content("{\"approverUsername\":\"pin_manager\",\"pin\":\"2468\",\"amount\":36000}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.approverName").value("Quản lý PIN"))
                 .andReturn();
         String token = JsonPath.read(granted.getResponse().getContentAsString(), "$.data.token");
 
-        String withToken = String.format(sale, ",\"discountApprovalToken\":\"" + token + "\"");
-        mvc.perform(post("/api/invoices").header("Authorization", cashierToken)
+        String withToken = String.format(returnBody, ",\"approvalToken\":\"" + token + "\"");
+        mvc.perform(post("/api/invoices/" + invoiceId + "/returns").header("Authorization", cashierToken)
                         .contentType(MediaType.APPLICATION_JSON).content(withToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.totalAmount").value(62000.0))
-                .andExpect(jsonPath("$.data.discountReason").value("Hộp móp"))
-                .andExpect(jsonPath("$.data.discountApprovedBy").value(manager.getId()));
+                .andExpect(jsonPath("$.data.returnRecord.approvedBy").value(manager.getId()));
         // Mã duyệt chỉ dùng một lần
-        mvc.perform(post("/api/invoices").header("Authorization", cashierToken)
+        mvc.perform(post("/api/invoices/" + invoiceId + "/returns").header("Authorization", cashierToken)
                         .contentType(MediaType.APPLICATION_JSON).content(withToken))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("DISCOUNT_APPROVAL_REQUIRED"));
+                .andExpect(jsonPath("$.code").value("REFUND_APPROVAL_REQUIRED"));
     }
 }

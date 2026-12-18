@@ -90,7 +90,7 @@ Mọi bí mật lấy từ `.env`, không viết cứng trong code. Chi tiết t
 | `DB_PASSWORD`, `DB_ROOT_PASSWORD`, `JWT_SECRET`, `SEED_DEFAULT_PASSWORD` | Bắt buộc. Thiếu là backend / compose dừng ngay và báo tên biến |
 | `JPA_DDL_AUTO=update`, `FLYWAY_ENABLED=false` | Mặc định dev. Môi trường thật: `FLYWAY_ENABLED=true` + `JPA_DDL_AUTO=validate` |
 | `POS_REQUIRE_OPEN_SHIFT=true` | Thu ngân phải mở ca mới bán được |
-| `POS_CASHIER_MAX_DISCOUNT_PERCENT`, `POS_RETURN_DAYS` | Hạn mức giảm giá, số ngày đổi trả (vượt thì cần PIN quản lý) |
+| `POS_RETURN_DAYS` | Số ngày đổi trả (thu ngân hoàn trả cần PIN quản lý) |
 | `ENABLE_AI_ASSISTANT`, `GEMINI_API_KEY` | Tùy chọn. Gemini chỉ đoán loại câu hỏi cho trợ lý; số liệu luôn do backend tính |
 | `SCANNER_REQUIRE_SAME_NETWORK` | Điện thoại phải cùng mạng với máy POS. Chạy backend trong Docker trên chính máy POS sẽ bị chặn (IP 172.x): chạy `mvn spring-boot:run` hoặc tạm đặt `false` |
 | `VITE_VIETQR_*` (FRONTEND/.env) | Tài khoản nhận tiền VietQR (PR #64). Để trống dùng tài khoản mẫu |
@@ -106,7 +106,7 @@ Backend chia theo tính năng trong `BACKEND/src/main/java/com/pos/<module>/`; f
 
 | Nghiệp vụ | Backend | Điểm cần biết |
 |---|---|---|
-| Bán hàng (POS) | `sale/`, `approval/` | Trừ kho nguyên tử, chống gửi trùng bằng `clientRequestId`; giảm giá vượt hạn mức và hoàn trả cần PIN quản lý; trả hàng từng món |
+| Bán hàng (POS) | `sale/`, `approval/` | Trừ kho nguyên tử, chống gửi trùng bằng `clientRequestId`; không cho giảm giá tay (chỉ khuyến mãi/đổi điểm); hoàn trả cần PIN quản lý; trả hàng từng món |
 | Ca làm, két | `shift/`, `staff/` | Lịch ca theo chi nhánh, mở/đóng ca, thu chi, đối soát, duyệt ca lệch tiền |
 | Kho | `inventory/`, `purchase/`, `expiry/` | Phiếu nhập (số lô, hạn dùng), điều chuyển chi nhánh, cảnh báo cận date |
 | Nhà cung cấp + danh mục | `purchase/` (`SupplierCategoryRule`) | **Quy tắc chung**: NCC chỉ được nhập/đặt đúng danh mục mình bán. Dùng lại `SupplierCategoryRule`, không viết quy tắc riêng |

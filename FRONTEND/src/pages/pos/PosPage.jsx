@@ -9,7 +9,6 @@ import ScannerPairingModal from './ScannerPairingModal';
 import ShiftModal from './ShiftModal';
 import CashMovementModal from './CashMovementModal';
 import RecentInvoicesModal from './RecentInvoicesModal';
-import ManagerApprovalModal from './ManagerApprovalModal';
 import { Modal, Button } from '../../components/common';
 import { useBarcodeScanner } from '../../hooks/useBarcodeScanner';
 import { useHotkeys } from '../../hooks/useHotkeys';
@@ -26,7 +25,6 @@ import { websocketService } from '../../services/websocketService';
 import { DATA_EVENTS, onDataChange } from '../../utils/dataEvents';
 import { scannerPairingService } from '../../services/scannerPairingService';
 import { shiftService } from '../../services/shiftService';
-import { approvalService } from '../../services/approvalService';
 import { loyaltyService, maxRedeemablePoints } from '../../services/loyaltyService';
 import { promotionService } from '../../services/promotionService';
 import { newRequestId } from '../../utils/requestId';
@@ -38,10 +36,6 @@ function emptyOrder() {
   return {
     items: [],
     customer: null,
-    discount: 0,
-    discountReason: '',
-    // Mã duyệt sau khi quản lý nhập PIN: { token, approverName, maxDiscount }
-    discountApproval: null,
     // Số điểm khách muốn dùng để trả
     redeemPoints: 0,
     // Khuyến mãi: 'auto' chọn chương trình giảm nhiều nhất, null không áp, số là id chương trình thu ngân chọn
@@ -170,7 +164,6 @@ export default function PosPage({
       orders[activeTabId] || {
         items: [],
         customer: null,
-        discount: 0,
         paymentMethod: 'CASH',
         receivedAmount: 0,
         note: ''
@@ -219,11 +212,11 @@ export default function PosPage({
   }, [promotionChoice, applicablePromotions]);
   const promotionDiscount = selectedPromotion ? Number(selectedPromotion.discountAmount) || 0 : 0;
 
-  // Đổi điểm: tính trên số tiền sau khuyến mãi và giảm tay, không vượt trần % và số dư của khách
+  // Đổi điểm: tính trên số tiền sau khuyến mãi, không vượt trần % và số dư của khách
   const [loyaltyPolicy, setLoyaltyPolicy] = useState(null);
-  const afterDiscount = Math.max(0, subtotal - promotionDiscount - (currentOrder.discount || 0));
+  const afterDiscount = Math.max(0, subtotal - promotionDiscount);
   const maxRedeem = maxRedeemablePoints(loyaltyPolicy, afterDiscount, currentOrder.customer?.points || 0);
-  // Giỏ hoặc giảm giá đổi sau khi nhập điểm: tự hạ về mức còn hợp lệ, dưới mức tối thiểu thì bỏ
+  // Giỏ hoặc khuyến mãi đổi sau khi nhập điểm: tự hạ về mức còn hợp lệ, dưới mức tối thiểu thì bỏ
   const redeemPoints = useMemo(() => {
     const wanted = Math.min(currentOrder.redeemPoints || 0, maxRedeem);
     return loyaltyPolicy && wanted >= Number(loyaltyPolicy.minRedeemPoints) ? wanted : 0;
@@ -233,18 +226,6 @@ export default function PosPage({
   const finalAmount = useMemo(() => {
     return Math.max(0, afterDiscount - pointsDiscount);
   }, [afterDiscount, pointsDiscount]);
-
-  // Hạn mức giảm giá của thu ngân (ADMIN/MANAGER không giới hạn)
-  const isCashier = normalizeRole(currentUser?.role) === 'STAFF';
-  const [cashierMaxDiscountPercent, setCashierMaxDiscountPercent] = useState(null);
-  const discountLimit = isCashier && cashierMaxDiscountPercent != null
-    ? Math.floor((subtotal * cashierMaxDiscountPercent) / 100)
-    : null;
-  const isOverDiscountLimit = (order) => discountLimit != null && (order.discount || 0) > discountLimit;
-  const isDiscountApproved = (order) => Number(order.discountApproval?.maxDiscount || 0) >= (order.discount || 0);
-  const discountOverLimit = isOverDiscountLimit(currentOrder);
-  const discountApproved = isDiscountApproved(currentOrder);
-  const [isApprovalOpen, setIsApprovalOpen] = useState(false);
 
   const changeAmount = useMemo(() => {
     if (currentOrder.paymentMethod !== 'CASH') return 0;
@@ -332,15 +313,14 @@ export default function PosPage({
           (sum, item) => sum + item.price * item.quantity,
           0
         );
-        const newFinal = Math.max(0, newSubtotal - (prev.discount || 0));
 
         playBeepSuccess();
         return {
           ...prev,
           items: updatedItems,
           receivedAmount:
-            prev.paymentMethod === 'CASH' && prev.receivedAmount < newFinal
-              ? newFinal
+            prev.paymentMethod === 'CASH' && prev.receivedAmount < newSubtotal
+              ? newSubtotal
               : prev.receivedAmount
         };
       });
@@ -369,7 +349,7 @@ export default function PosPage({
 
   // Hook Barcode scanner
   useBarcodeScanner(handleBarcodeScanned, {
-    enabled: isPageActive && !isSearchOpen && !isCustomerOpen && !isVietQROpen && !isHelpOpen && !isPairingOpen && !isShiftOpen && !isCashOpen && !isRecentInvoicesOpen && !isApprovalOpen && !remoteBatch
+    enabled: isPageActive && !isSearchOpen && !isCustomerOpen && !isVietQROpen && !isHelpOpen && !isPairingOpen && !isShiftOpen && !isCashOpen && !isRecentInvoicesOpen && !remoteBatch
   });
 
   // Listen to simulated scan events (e.g. from BarcodePrintModal or mock tester)
@@ -435,20 +415,6 @@ export default function PosPage({
       cancelled = true;
     };
   }, [isOnline, currentUser?.userId]);
-
-  useEffect(() => {
-    if (!isOnline || !currentUser?.userId || !isCashier) return;
-    let cancelled = false;
-    approvalService
-      .getPolicy()
-      .then((p) => {
-        if (!cancelled) setCashierMaxDiscountPercent(Number(p?.cashierMaxDiscountPercent));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [isOnline, currentUser?.userId, isCashier]);
 
   // Tải ca đang trực. Không tự bật hộp mở ca: thu ngân vẫn đi các màn hình khác hay đăng xuất được
   const userId = currentUser?.userId; // chế độ demo ngoại tuyến không có userId nên không gọi API ca
@@ -575,13 +541,12 @@ export default function PosPage({
         (sum, item) => sum + item.price * item.quantity,
         0
       );
-      const newFinal = Math.max(0, newSubtotal - (prev.discount || 0));
 
       return {
         ...prev,
         items: updated,
         receivedAmount:
-          prev.paymentMethod === 'CASH' ? newFinal : prev.receivedAmount
+          prev.paymentMethod === 'CASH' ? newSubtotal : prev.receivedAmount
       };
     });
   };
@@ -600,9 +565,6 @@ export default function PosPage({
     if ((await confirmDialog('Bạn có chắc chắn muốn hủy đơn hàng hiện tại?', { title: 'Hủy đơn hàng', confirmText: 'Hủy đơn', cancelText: 'Không', danger: true }))) {
       updateCurrentOrder({
         items: [],
-        discount: 0,
-        discountReason: '',
-        discountApproval: null,
         redeemPoints: 0,
         promotionChoice: 'auto',
         receivedAmount: 0,
@@ -613,7 +575,6 @@ export default function PosPage({
   };
 
   // Process Payment (F4)
-  // order: truyền đơn đã có mã duyệt ngay sau khi quản lý nhập PIN (state chưa kịp cập nhật)
   const handleProcessPayment = (order = currentOrder) => {
     if (isProcessing) return;
     if (needsShift) {
@@ -629,19 +590,6 @@ export default function PosPage({
       playBeepWarning();
       toast.info('Đang tính khuyến mãi cho đơn hàng, vui lòng bấm thanh toán lại sau giây lát.');
       return;
-    }
-
-    // Thu ngân giảm vượt hạn mức: cần lý do và PIN quản lý trước khi thu tiền
-    if (isOverDiscountLimit(order)) {
-      if (!order.discountReason?.trim()) {
-        playBeepWarning();
-        toast.warning('Giảm giá vượt hạn mức, vui lòng nhập lý do giảm giá.');
-        return;
-      }
-      if (!isDiscountApproved(order)) {
-        setIsApprovalOpen(true);
-        return;
-      }
     }
 
     if (currentOrder.paymentMethod === 'VIETQR') {
@@ -677,10 +625,7 @@ export default function PosPage({
             // Máy chủ bán tại chi nhánh của phiên đăng nhập; gửi kèm để phát hiện đơn của phiên cũ
             branchId: Number(branchId) || undefined,
             customerId: order.customer?.id || null,
-            discount: order.discount || 0,
             promotionId: selectedPromotion?.promotionId || null,
-            discountReason: order.discount > 0 ? order.discountReason || '' : '',
-            discountApprovalToken: order.discountApproval?.token || undefined,
             redeemPoints: order.customer ? redeemPoints : 0,
             paymentMethod: order.paymentMethod,
             receivedAmount: order.receivedAmount || finalAmount,
@@ -694,11 +639,7 @@ export default function PosPage({
           });
         } catch (err) {
           playBeepWarning();
-          if (err.response?.data?.code === 'DISCOUNT_APPROVAL_REQUIRED') {
-            // Mã duyệt hết hạn hoặc chưa có: bỏ mã cũ, mời quản lý nhập PIN lại
-            setOrders((prev) => ({ ...prev, [orderTabId]: { ...prev[orderTabId], discountApproval: null } }));
-            setIsApprovalOpen(true);
-          } else if (err.response?.data?.code === 'PROMOTION_NOT_APPLICABLE') {
+          if (err.response?.data?.code === 'PROMOTION_NOT_APPLICABLE') {
             // Khuyến mãi vừa bị tắt/hết hạn: tải lại danh sách để thu ngân xem số tiền mới trước khi thu
             setPromotionRefresh((n) => n + 1);
             toast.warning(`${err.response.data.message}\n\nĐã cập nhật lại khuyến mãi, vui lòng kiểm tra số tiền rồi thanh toán lại.`);
@@ -732,7 +673,7 @@ export default function PosPage({
           customerName: order.customer ? order.customer.name : 'Khách lẻ',
           items: order.items.map(it => ({ name: it.name, quantity: it.quantity, unitPrice: it.price })),
           subtotal,
-          discount: order.discount || 0,
+          discount: 0,
           promotionName: selectedPromotion?.name,
           promotionDiscount,
           pointsDiscount,
@@ -764,9 +705,6 @@ export default function PosPage({
           ...prev[orderTabId],
           items: [],
           customer: null,
-          discount: 0,
-          discountReason: '',
-          discountApproval: null,
           redeemPoints: 0,
           promotionChoice: 'auto',
           receivedAmount: 0,
@@ -916,17 +854,11 @@ export default function PosPage({
           selectedPromotion={selectedPromotion}
           promotionDiscount={promotionDiscount}
           onChangePromotion={(choice) => updateCurrentOrder({ promotionChoice: choice })}
-          discount={currentOrder.discount}
-          onChangeDiscount={(val) => updateCurrentOrder({ discount: val })}
-          discountReason={currentOrder.discountReason || ''}
-          onChangeDiscountReason={(val) => updateCurrentOrder({ discountReason: val })}
           loyaltyPolicy={loyaltyPolicy}
           redeemPoints={redeemPoints}
           maxRedeem={maxRedeem}
           pointsDiscount={pointsDiscount}
           onChangeRedeemPoints={(val) => updateCurrentOrder({ redeemPoints: val })}
-          discountLimit={discountLimit}
-          discountApproverName={discountOverLimit && discountApproved ? currentOrder.discountApproval?.approverName : null}
           finalAmount={finalAmount}
           paymentMethod={currentOrder.paymentMethod}
           onChangePaymentMethod={(method) =>
@@ -1053,19 +985,6 @@ export default function PosPage({
           </div>
         </div>
       </Modal>
-
-      <ManagerApprovalModal
-        isOpen={isApprovalOpen}
-        onClose={() => setIsApprovalOpen(false)}
-        amount={currentOrder.discount || 0}
-        maxWithoutApproval={discountLimit}
-        reason={currentOrder.discountReason}
-        onApproved={(grant) => {
-          updateCurrentOrder({ discountApproval: grant });
-          setIsApprovalOpen(false);
-          handleProcessPayment({ ...currentOrder, discountApproval: grant });
-        }}
-      />
 
       <RecentInvoicesModal
         isOpen={isRecentInvoicesOpen}
