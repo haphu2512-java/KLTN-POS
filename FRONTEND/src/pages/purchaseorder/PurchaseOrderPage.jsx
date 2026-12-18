@@ -296,7 +296,7 @@ export default function PurchaseOrderPage() {
     const payload = lines
       .map((l) => ({
         productId: l.productId,
-        quantity: Number(receiveQty[l.productId]) || 0,
+        quantity: Math.min(remainingOf(l), Math.max(0, Math.floor(Number(receiveQty[l.productId]) || 0))),
         unitCost: l.unitCost,
         expiryDate: receiveExpiry[l.productId] || undefined,
       }))
@@ -467,12 +467,21 @@ export default function PurchaseOrderPage() {
                 value={receiveQty[l.productId] ?? 0}
                 disabled={remainingOf(l) === 0}
                 aria-label={`Số nhận lần này ${l.productName}`}
-                onChange={(e) =>
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => {
+                  const raw = e.target.value;
                   setReceiveQty((q) => ({
                     ...q,
-                    [l.productId]: Math.min(remainingOf(l), Math.max(0, Math.floor(Number(e.target.value) || 0))),
-                  }))
-                }
+                    [l.productId]: raw === '' ? '' : Math.max(0, Math.floor(Number(raw) || 0)),
+                  }));
+                }}
+                onBlur={(e) => {
+                  const raw = e.target.value;
+                  setReceiveQty((q) => ({
+                    ...q,
+                    [l.productId]: Math.min(remainingOf(l), Math.max(0, Math.floor(Number(raw) || 0))),
+                  }));
+                }}
               />
             ),
           },
