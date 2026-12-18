@@ -189,11 +189,12 @@ class BranchLoginIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("BRANCH_MISMATCH"));
 
+        String validExpiry = java.time.LocalDate.now().plusDays(90).toString();
         mvc.perform(post("/api/stock-in").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"branchId\":1,\"supplierId\":1,\"items\":[{\"productId\":1,\"quantity\":5}]}"))
+                        .content("{\"branchId\":1,\"supplierId\":1,\"items\":[{\"productId\":1,\"quantity\":5,\"expiryDate\":\"" + validExpiry + "\"}]}"))
                 .andExpect(status().isForbidden());
         mvc.perform(post("/api/stock-in").header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"supplierId\":1,\"items\":[{\"productId\":1,\"quantity\":5}]}"))
+                        .content("{\"supplierId\":1,\"items\":[{\"productId\":1,\"quantity\":5,\"expiryDate\":\"" + validExpiry + "\"}]}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.branch.id").value(2));
 

@@ -47,6 +47,7 @@ class SupplierCategoryRuleTest {
             it.setProductId(id);
             it.setQuantity(10);
             it.setUnitCost(new BigDecimal("26000"));
+            it.setExpiryDate(java.time.LocalDate.now().plusDays(180));
             return it;
         }).toList());
         return req;

@@ -108,7 +108,7 @@ Backend chia theo tính năng trong `BACKEND/src/main/java/com/pos/<module>/`; f
 |---|---|---|
 | Bán hàng (POS) | `sale/`, `approval/` | Trừ kho nguyên tử, chống gửi trùng bằng `clientRequestId`; không cho giảm giá tay (chỉ khuyến mãi/đổi điểm); hoàn trả cần PIN quản lý; trả hàng từng món |
 | Ca làm, két | `shift/`, `staff/` | Lịch ca theo chi nhánh, mở/đóng ca, thu chi, đối soát, duyệt ca lệch tiền |
-| Kho | `inventory/`, `purchase/`, `expiry/` | Phiếu nhập (số lô, hạn dùng), điều chuyển chi nhánh, cảnh báo cận date |
+| Kho | `inventory/`, `purchase/`, `expiry/` | Phiếu nhập (số lô, bắt buộc hạn dùng cho danh mục thực phẩm/tiêu dùng theo `CategoryExpiryRule`), điều chuyển chi nhánh, cảnh báo cận date |
 | Nhà cung cấp + danh mục | `purchase/` (`SupplierCategoryRule`) | **Quy tắc chung**: NCC chỉ được nhập/đặt đúng danh mục mình bán. Dùng lại `SupplierCategoryRule`, không viết quy tắc riêng |
 | Đơn đặt hàng NCC | `purchaseorder/` | Nháp → Gửi → Nhận (đủ hoặc từng phần, mỗi lần nhận tạo phiếu nhập có `purchase_order_id`) → Hoàn tất/Hủy. Lập từ đề xuất AI, tách đơn theo danh mục, xóa dòng, bắt buộc ngày giao khi gửi (PR #65). Không cho nhận vượt số đặt |
 | Kiểm kê | `stockcount/` | Quét đếm, lý do chênh lệch; quản lý duyệt: hàng thiếu trừ xuất hao hụt, hàng thừa tự sinh phiếu nhập kho điều chỉnh (`stock_in.stock_count_id`, lô `KK-#id`, hạn dùng FEFO); báo cáo hao hụt |

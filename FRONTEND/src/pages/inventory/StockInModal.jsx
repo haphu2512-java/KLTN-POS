@@ -3,6 +3,7 @@ import { Modal, Button } from '../../components/common';
 import { formatCurrency } from '../../utils/formatters';
 import { newRequestId } from '../../utils/requestId';
 import { toast } from '../../components/common/toastStore';
+import { requiresExpiry, suggestedExpiryDate } from '../../utils/categoryExpiry';
 
 const catKey = (c) => (c || '').trim().toLowerCase();
 
@@ -125,7 +126,24 @@ export default function StockInModal({
     setItems(updated);
   };
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
+
+  const itemNeedsExpiry = (item) => requiresExpiry(categoryOf.get(Number(item.productId)));
+  const itemMissingExpiry = (item) => itemNeedsExpiry(item) && !item.expiryDate;
+  const missingExpiryCount = items.filter(itemMissingExpiry).length;
+
+  const fillSuggestedExpiries = () => {
+    setItems((prev) =>
+      prev.map((it) => {
+        if (!itemMissingExpiry(it)) return it;
+        const cat = categoryOf.get(Number(it.productId));
+        return { ...it, expiryDate: suggestedExpiryDate(cat) };
+      })
+    );
+  };
 
   const handleRemoveRow = (index) => {
     if (items.length <= 1) {
@@ -176,6 +194,12 @@ export default function StockInModal({
     }
     if (mismatchCount > 0) {
       toast.error(`${selectedSupplier?.name || 'NCC đang chọn'} không bán ${mismatchCount} mặt hàng tô đỏ. Đổi NCC hoặc bỏ các dòng đó sang phiếu khác.`);
+      return;
+    }
+    const missingItem = items.find(itemMissingExpiry);
+    if (missingItem) {
+      const cat = categoryOf.get(Number(missingItem.productId)) || '';
+      toast.warning(`"${missingItem.productName}" thuộc danh mục "${cat}" bắt buộc phải nhập Hạn sử dụng!`);
       return;
     }
 
@@ -317,9 +341,21 @@ export default function StockInModal({
             <span className="font-semibold" style={{ fontSize: '13px' }}>
               Danh sách hàng hóa nhập kho ({items.length} món)
             </span>
-            <Button size="sm" variant="secondary" onClick={handleAddItemRow}>
-              + Thêm mặt hàng
-            </Button>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {missingExpiryCount > 0 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={fillSuggestedExpiries}
+                  title="Tự động điền hạn sử dụng gợi ý theo từng danh mục cho các mặt hàng chưa nhập hạn"
+                >
+                  Điền HSD gợi ý ({missingExpiryCount})
+                </Button>
+              )}
+              <Button size="sm" variant="secondary" onClick={handleAddItemRow}>
+                + Thêm mặt hàng
+              </Button>
+            </div>
           </div>
 
           <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', overflow: 'hidden' }}>
@@ -329,7 +365,7 @@ export default function StockInModal({
                   <th style={{ width: '40px' }}>STT</th>
                   <th>Sản phẩm / Mã vạch</th>
                   <th style={{ width: '100px', textAlign: 'center' }}>Số lượng</th>
-                  <th style={{ width: '200px' }} title="Không bắt buộc. Có hạn dùng thì hệ thống cảnh báo hàng cận date / hết hạn">Số lô / Hạn dùng</th>
+                  <th style={{ width: '215px' }} title="Hàng thực phẩm, đồ uống, sữa, bánh kẹo, hóa mỹ phẩm bắt buộc nhập hạn sử dụng">Số lô / Hạn dùng *</th>
                   <th style={{ width: '130px', textAlign: 'right' }}>Giá vốn nhập (₫)</th>
                   <th style={{ width: '130px', textAlign: 'right' }}>Thành tiền</th>
                   <th style={{ width: '50px' }}></th>
@@ -387,26 +423,44 @@ export default function StockInModal({
                       />
                     </td>
                     <td>
-                      <div style={{ display: 'flex', gap: '4px' }}>
-                        <input
-                          type="text"
-                          placeholder="Số lô"
-                          value={item.lotNumber || ''}
-                          maxLength={50}
-                          onChange={(e) => handleLotChange(idx, 'lotNumber', e.target.value)}
-                          aria-label={`Số lô dòng ${idx + 1}`}
-                          style={{ width: '70px', height: '30px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-xs)', padding: '0 6px', fontSize: '12px' }}
-                        />
-                        <input
-                          type="date"
-                          min={today}
-                          value={item.expiryDate || ''}
-                          onChange={(e) => handleLotChange(idx, 'expiryDate', e.target.value)}
-                          aria-label={`Hạn dùng dòng ${idx + 1}`}
-                          title="Hạn sử dụng"
-                          style={{ width: '122px', height: '30px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-xs)', padding: '0 4px', fontSize: '12px' }}
-                        />
-                      </div>
+                      {(() => {
+                        const needExp = itemNeedsExpiry(item);
+                        const missExp = needExp && !item.expiryDate;
+                        return (
+                          <div>
+                            <div style={{ display: 'flex', gap: '4px' }}>
+                              <input
+                                type="text"
+                                placeholder="Số lô"
+                                value={item.lotNumber || ''}
+                                maxLength={50}
+                                onChange={(e) => handleLotChange(idx, 'lotNumber', e.target.value)}
+                                aria-label={`Số lô dòng ${idx + 1}`}
+                                style={{ width: '70px', height: '30px', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-xs)', padding: '0 6px', fontSize: '12px' }}
+                              />
+                              <input
+                                type="date"
+                                min={today}
+                                value={item.expiryDate || ''}
+                                onChange={(e) => handleLotChange(idx, 'expiryDate', e.target.value)}
+                                aria-label={`Hạn dùng dòng ${idx + 1}`}
+                                title={needExp ? 'Bắt buộc nhập hạn sử dụng cho danh mục này' : 'Danh mục này không bắt buộc hạn sử dụng'}
+                                style={{
+                                  width: '128px',
+                                  height: '30px',
+                                  border: `1px solid ${missExp ? 'var(--danger-600)' : 'var(--border-subtle)'}`,
+                                  borderRadius: 'var(--radius-xs)',
+                                  padding: '0 4px',
+                                  fontSize: '12px'
+                                }}
+                              />
+                            </div>
+                            <div style={{ fontSize: '11px', marginTop: '2px', color: missExp ? 'var(--danger-600)' : 'var(--text-muted)' }}>
+                              {needExp ? (missExp ? 'Bắt buộc nhập HSD *' : 'Đã nhập HSD') : 'Không bắt buộc HSD'}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td style={{ textAlign: 'right' }}>
                       <input

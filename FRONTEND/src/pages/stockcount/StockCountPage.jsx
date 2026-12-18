@@ -9,6 +9,7 @@ import { useDateRangeFilter } from '../../hooks/useDateRangeFilter';
 import DateRangeFilterBar from '../../components/common/DateRangeFilterBar';
 import { confirmDialog } from '../../components/common/toastStore';
 import { DATA_EVENTS, emitDataChange } from '../../utils/dataEvents';
+import { requiresExpiry } from '../../utils/categoryExpiry';
 
 const STATUS = {
   DRAFT: { label: 'Đang đếm', variant: 'brand' },
@@ -156,6 +157,9 @@ export default function StockCountPage({ currentUser }) {
     return res;
   };
 
+  const productCategory = useMemo(() => new Map(products.map((p) => [p.id, p.category])), [products]);
+  const lineNeedsExpiry = (l) => requiresExpiry(productCategory.get(l.productId));
+
   const lines = useMemo(() => current?.lines || [], [current]);
   const totals = useMemo(() => {
     let value = 0;
@@ -194,6 +198,15 @@ export default function StockCountPage({ currentUser }) {
     const missingReason = lines.find((l) => l.countedQty !== l.systemQty && !l.reason);
     if (missingReason) {
       setMessage({ error: true, text: `Chọn lý do chênh lệch cho "${missingReason.productName}" trước khi duyệt` });
+      return;
+    }
+    const missingSurplusExpiry = lines.find((l) => l.countedQty - l.systemQty > 0 && lineNeedsExpiry(l) && !l.expiryDate);
+    if (missingSurplusExpiry) {
+      const cat = productCategory.get(missingSurplusExpiry.productId) || '';
+      setMessage({
+        error: true,
+        text: `"${missingSurplusExpiry.productName}" (danh mục "${cat}") đếm dư nên bắt buộc nhập Hạn dùng cho phiếu nhập điều chỉnh`,
+      });
       return;
     }
 
@@ -304,20 +317,28 @@ export default function StockCountPage({ currentUser }) {
     {
       key: 'expiryDate',
       title: 'Hạn dùng (hàng dư)',
-      width: 150,
+      width: 155,
       render: (v, l) => {
         const d = l.countedQty - l.systemQty;
         if (d <= 0) return <span className="mp-muted">—</span>;
+        const needExp = lineNeedsExpiry(l);
+        const missExp = needExp && !v;
         return editable ? (
-          <input
-            type="date"
-            className="mp-input"
-            min={todayMin}
-            value={v || ''}
-            aria-label={`Hạn dùng hàng dư ${l.productName}`}
-            title="Tùy chọn: khai hạn dùng cho số hàng thừa để đưa vào phiếu nhập điều chỉnh (theo dõi FEFO)"
-            onChange={(e) => setLine(l, { expiryDate: e.target.value || null })}
-          />
+          <div>
+            <input
+              type="date"
+              className="mp-input"
+              min={todayMin}
+              value={v || ''}
+              style={missExp ? { borderColor: 'var(--danger-600)' } : undefined}
+              aria-label={`Hạn dùng hàng dư ${l.productName}`}
+              title={needExp ? 'Bắt buộc nhập hạn dùng cho hàng dư thuộc danh mục này' : 'Tùy chọn: khai hạn dùng cho số hàng thừa'}
+              onChange={(e) => setLine(l, { expiryDate: e.target.value || null })}
+            />
+            <div className="mp-muted" style={missExp ? { color: 'var(--danger-600)' } : undefined}>
+              {needExp ? (missExp ? 'Bắt buộc HSD *' : '') : 'Không bắt buộc'}
+            </div>
+          </div>
         ) : v ? (
           new Date(v).toLocaleDateString('vi-VN')
         ) : (

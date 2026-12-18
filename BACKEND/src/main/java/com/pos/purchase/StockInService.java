@@ -145,7 +145,8 @@ public class StockInService {
                 unitCost = BigDecimal.ZERO;
             }
 
-            // 1. Create Detail
+            // 1. Kiểm tra quy tắc hạn sử dụng theo danh mục và tạo chi tiết phiếu nhập
+            CategoryExpiryRule.check(product.getName(), product.getCategory(), itemReq.getExpiryDate());
             StockInDetail detail = StockInDetail.builder()
                     .stockIn(stockIn)
                     .product(product)
@@ -155,9 +156,6 @@ public class StockInService {
                             ? itemReq.getLotNumber().trim() : null)
                     .expiryDate(itemReq.getExpiryDate())
                     .build();
-            if (itemReq.getExpiryDate() != null && itemReq.getExpiryDate().isBefore(java.time.LocalDate.now())) {
-                throw new BusinessException("EXPIRY_IN_PAST", product.getName() + ": hạn sử dụng đã qua, không nhập hàng hết hạn");
-            }
 
             stockIn.getDetails().add(detail);
             totalCost = totalCost.add(unitCost.multiply(BigDecimal.valueOf(itemReq.getQuantity())));

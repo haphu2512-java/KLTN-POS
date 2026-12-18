@@ -7,6 +7,7 @@ import com.pos.inventory.InventoryRepository;
 import com.pos.inventory.InventoryService;
 import com.pos.product.Product;
 import com.pos.product.ProductRepository;
+import com.pos.purchase.CategoryExpiryRule;
 import com.pos.purchase.StockIn;
 import com.pos.purchase.StockInRequest;
 import com.pos.purchase.StockInService;
@@ -266,12 +267,17 @@ public class StockCountService {
         }
     }
 
-    /** Dòng có chênh lệch phải có lý do, để báo cáo hao hụt có ý nghĩa */
-    private static void requireReasons(StockCount c) {
+    /** Dòng có chênh lệch phải có lý do; dòng đếm dư thuộc danh mục cần HSD phải khai hạn dùng cho phiếu nhập điều chỉnh */
+    private void requireReasons(StockCount c) {
         for (StockCountLine l : c.getLines()) {
-            if (l.getDifference() != 0 && l.getReason() == null) {
+            int diff = l.getDifference();
+            if (diff != 0 && l.getReason() == null) {
                 throw new BusinessException("ADJUST_REASON_REQUIRED", l.getProductName() + " lệch "
-                        + l.getDifference() + ", chọn lý do chênh lệch");
+                        + diff + ", chọn lý do chênh lệch");
+            }
+            if (diff > 0) {
+                String category = productRepository.findById(l.getProductId()).map(Product::getCategory).orElse(null);
+                CategoryExpiryRule.check(l.getProductName(), category, l.getExpiryDate());
             }
         }
     }
