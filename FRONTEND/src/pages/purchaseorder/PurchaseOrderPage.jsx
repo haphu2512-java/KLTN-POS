@@ -83,7 +83,7 @@ export default function PurchaseOrderPage() {
       setShowAllSuppliers(false);
       setExpectedError(null);
       // Danh mục NCC có thể vừa sửa ở trang Đối tác: tải lại để gợi ý đúng
-      purchaseService.getSuppliers().then(setSuppliers).catch(() => {});
+      purchaseService.getSuppliers().then(setSuppliers).catch(() => { });
     }
     setCurrent(order);
     const qty = {};
@@ -109,8 +109,8 @@ export default function PurchaseOrderPage() {
       setMessage({ text: location.state.message });
     }
     openedFromKey.current = location.key;
-    purchaseService.getSuppliers().then(setSuppliers).catch(() => {});
-    productService.getProducts().then(setProducts).catch(() => {});
+    purchaseService.getSuppliers().then(setSuppliers).catch(() => { });
+    productService.getProducts().then(setProducts).catch(() => { });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -267,7 +267,7 @@ export default function PurchaseOrderPage() {
     const last = lines.length === 1;
     const ok = await confirmDialog(
       `Xóa "${line.productName}" khỏi đơn #${current.id}?`
-        + (last ? ' Đây là mặt hàng cuối cùng, đơn sẽ trống và chưa gửi được cho đến khi thêm hàng.' : ''),
+      + (last ? ' Đây là mặt hàng cuối cùng, đơn sẽ trống và chưa gửi được cho đến khi thêm hàng.' : ''),
       { title: 'Xóa mặt hàng khỏi đơn', confirmText: 'Xóa', cancelText: 'Không', danger: true }
     );
     if (!ok) return;
@@ -354,7 +354,7 @@ export default function PurchaseOrderPage() {
     const names = [...orderCategories.values()];
     const ok = await confirmDialog(
       `Tách đơn #${current.id} thành ${splitGroups} đơn, mỗi đơn một danh mục (${names.join(', ')}). `
-        + 'Mỗi đơn tự gán nhà cung cấp có bán danh mục đó; danh mục chưa ai bán thì để trống nhà cung cấp.',
+      + 'Mỗi đơn tự gán nhà cung cấp có bán danh mục đó; danh mục chưa ai bán thì để trống nhà cung cấp.',
       { title: 'Tách ra các đơn theo danh mục', confirmText: 'Tách đơn', cancelText: 'Không' }
     );
     if (!ok) return;
@@ -457,94 +457,94 @@ export default function PurchaseOrderPage() {
     { key: 'amount', title: 'Thành tiền', align: 'right', width: 120, render: (_, l) => formatCurrency((l.orderedQty || 0) * (Number(l.unitCost) || 0)) },
     ...(editable
       ? [{
-          key: 'remove',
-          title: '',
-          align: 'center',
-          width: 48,
-          render: (_, l) => (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => removeLine(l)}
-              title="Xóa mặt hàng khỏi đơn"
-              aria-label={`Xóa ${l.productName} khỏi đơn`}
-              style={{ color: 'var(--danger-600)' }}
-            >
-              ×
-            </Button>
-          ),
-        }]
+        key: 'remove',
+        title: '',
+        align: 'center',
+        width: 48,
+        render: (_, l) => (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => removeLine(l)}
+            title="Xóa mặt hàng khỏi đơn"
+            aria-label={`Xóa ${l.productName} khỏi đơn`}
+            style={{ color: 'var(--danger-600)' }}
+          >
+            ×
+          </Button>
+        ),
+      }]
       : []),
     ...(current && current.status !== 'DRAFT'
       ? [{ key: 'receivedQty', title: 'Đã nhận', align: 'right', width: 90, render: (v) => v || 0 }]
       : []),
     ...(receivable
       ? [
-          {
-            key: 'receiveNow',
-            title: 'Nhận lần này',
-            align: 'right',
-            width: 120,
-            render: (_, l) => (
-              <input
-                type="number"
-                min={0}
-                max={remainingOf(l)}
-                className="mp-input mp-qty"
-                value={receiveQty[l.productId] ?? 0}
-                disabled={remainingOf(l) === 0}
-                aria-label={`Số nhận lần này ${l.productName}`}
-                onFocus={(e) => e.target.select()}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  setReceiveQty((q) => ({
-                    ...q,
-                    [l.productId]: raw === '' ? '' : Math.max(0, Math.floor(Number(raw) || 0)),
-                  }));
-                }}
-                onBlur={(e) => {
-                  const raw = e.target.value;
-                  setReceiveQty((q) => ({
-                    ...q,
-                    [l.productId]: Math.min(remainingOf(l), Math.max(0, Math.floor(Number(raw) || 0))),
-                  }));
-                }}
-              />
-            ),
+        {
+          key: 'receiveNow',
+          title: 'Nhận lần này',
+          align: 'right',
+          width: 120,
+          render: (_, l) => (
+            <input
+              type="number"
+              min={0}
+              max={remainingOf(l)}
+              className="mp-input mp-qty"
+              value={receiveQty[l.productId] ?? 0}
+              disabled={remainingOf(l) === 0}
+              aria-label={`Số nhận lần này ${l.productName}`}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setReceiveQty((q) => ({
+                  ...q,
+                  [l.productId]: raw === '' ? '' : Math.max(0, Math.floor(Number(raw) || 0)),
+                }));
+              }}
+              onBlur={(e) => {
+                const raw = e.target.value;
+                setReceiveQty((q) => ({
+                  ...q,
+                  [l.productId]: Math.min(remainingOf(l), Math.max(0, Math.floor(Number(raw) || 0))),
+                }));
+              }}
+            />
+          ),
+        },
+        {
+          key: 'expiry',
+          title: 'Hạn dùng *',
+          width: 155,
+          render: (_, l) => {
+            const rem = remainingOf(l);
+            const qty = Math.min(rem, Math.max(0, Math.floor(Number(receiveQty[l.productId]) || 0)));
+            const needExp = lineNeedsExpiry(l);
+            const missExp = qty > 0 && needExp && !receiveExpiry[l.productId];
+            return (
+              <div>
+                <input
+                  type="date"
+                  className="mp-input"
+                  min={todayStr()}
+                  value={receiveExpiry[l.productId] || ''}
+                  disabled={rem === 0}
+                  style={missExp ? { borderColor: 'var(--danger-600)' } : undefined}
+                  aria-label={`Hạn dùng lô nhận ${l.productName}`}
+                  title={needExp ? 'Bắt buộc nhập hạn sử dụng cho danh mục này' : 'Danh mục này không bắt buộc hạn sử dụng'}
+                  onChange={(e) => setReceiveExpiry((x) => ({ ...x, [l.productId]: e.target.value }))}
+                />
+                {rem > 0 && (
+                  <div className="mp-muted" style={missExp ? { color: 'var(--danger-600)' } : undefined}>
+                    {needExp ? (missExp ? 'Bắt buộc HSD *' : '') : 'Không bắt buộc'}
+                  </div>
+                )}
+              </div>
+            );
           },
-          {
-            key: 'expiry',
-            title: 'Hạn dùng *',
-            width: 155,
-            render: (_, l) => {
-              const rem = remainingOf(l);
-              const qty = Math.min(rem, Math.max(0, Math.floor(Number(receiveQty[l.productId]) || 0)));
-              const needExp = lineNeedsExpiry(l);
-              const missExp = qty > 0 && needExp && !receiveExpiry[l.productId];
-              return (
-                <div>
-                  <input
-                    type="date"
-                    className="mp-input"
-                    min={todayStr()}
-                    value={receiveExpiry[l.productId] || ''}
-                    disabled={rem === 0}
-                    style={missExp ? { borderColor: 'var(--danger-600)' } : undefined}
-                    aria-label={`Hạn dùng lô nhận ${l.productName}`}
-                    title={needExp ? 'Bắt buộc nhập hạn sử dụng cho danh mục này' : 'Danh mục này không bắt buộc hạn sử dụng'}
-                    onChange={(e) => setReceiveExpiry((x) => ({ ...x, [l.productId]: e.target.value }))}
-                  />
-                  {rem > 0 && (
-                    <div className="mp-muted" style={missExp ? { color: 'var(--danger-600)' } : undefined}>
-                      {needExp ? (missExp ? 'Bắt buộc HSD *' : '') : 'Không bắt buộc'}
-                    </div>
-                  )}
-                </div>
-              );
-            },
-          },
-        ]
+        },
+      ]
       : []),
   ];
 
