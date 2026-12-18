@@ -151,11 +151,13 @@ export default function InventoryPage({
               }));
               const created = s.createdAt || s.createdDate;
               return {
+              rawId: s.id,
               id: s.code || `NK-${s.id}`,
-              supplierId: s.supplier?.id || s.supplierId,
-              supplierName: s.supplier?.name || 'Nhà cung cấp',
-              // Phiếu sinh ra từ nhận hàng theo đơn đặt hàng thì có mã đơn gốc; null = nhập tự do
+              supplierId: s.supplier?.id || s.supplierId || null,
+              supplierName: s.supplier?.name || (s.stockCountId ? 'Điều chỉnh kiểm kê' : 'Nhà cung cấp'),
+              // Nguồn phiếu nhập: nhận hàng theo đơn đặt hàng, điều chỉnh dư từ kiểm kê, hoặc nhập tự do
               purchaseOrderId: s.purchaseOrderId || null,
+              stockCountId: s.stockCountId || null,
               branchId: s.branch?.id || currentBranchId,
               branchName: s.branch?.name || `Chi nhánh ${currentBranchId}`,
               createdDate: created ? new Date(created).toLocaleString('vi-VN') : new Date().toLocaleString('vi-VN'),
@@ -275,6 +277,20 @@ export default function InventoryPage({
   };
   const [isTransferOpen, setIsTransferOpen] = useState(false);
   const [selectedSlip, setSelectedSlip] = useState(null);
+
+  // Mở sẵn phiếu nhập kho khi điều hướng từ trang khác (vd. bấm từ phiếu kiểm kê có hàng dư)
+  useEffect(() => {
+    const openSlipId = location.state?.openStockInId;
+    if (!openSlipId) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setActiveTab('history');
+    if (stockInHistory.length === 0) return;
+    const found = stockInHistory.find((s) => Number(s.rawId) === Number(openSlipId) || s.id === `NK-${openSlipId}`);
+    if (found) {
+      setSelectedSlip(found);
+      navigate('/inventory', { replace: true, state: null });
+    }
+  }, [location.state, stockInHistory, navigate]);
 
   // Categories list
   const categories = useMemo(() => {
@@ -634,6 +650,11 @@ export default function InventoryPage({
     navigate('/purchase-orders', { state: { openOrderId: orderId } });
   };
 
+  const openStockCount = (countId) => {
+    setSelectedSlip(null);
+    navigate('/stock-counts', { state: { openCountId: countId } });
+  };
+
   // Table columns for Stock-in History
   const historyColumns = [
     {
@@ -648,12 +669,16 @@ export default function InventoryPage({
     },
     {
       key: 'purchaseOrderId',
-      title: 'Đơn đặt hàng gốc',
-      width: '130px',
-      render: (val) =>
+      title: 'Nguồn gốc',
+      width: '145px',
+      render: (val, row) =>
         val ? (
           <Button size="sm" variant="ghost" onClick={() => openPurchaseOrder(val)} title="Mở đơn đặt hàng đã sinh ra phiếu này">
             Đơn #{val}
+          </Button>
+        ) : row.stockCountId ? (
+          <Button size="sm" variant="ghost" onClick={() => openStockCount(row.stockCountId)} title="Mở phiếu kiểm kê đã sinh ra phiếu nhập điều chỉnh này">
+            Kiểm kê #{row.stockCountId}
           </Button>
         ) : (
           <span className="text-muted" title="Phiếu lập trực tiếp ở trang Kho hàng, không theo đơn đặt hàng">Nhập tự do</span>
@@ -1033,6 +1058,7 @@ export default function InventoryPage({
         onClose={() => setSelectedSlip(null)}
         slip={selectedSlip}
         onOpenPurchaseOrder={openPurchaseOrder}
+        onOpenStockCount={openStockCount}
       />
 
       <ProductFormModal

@@ -87,6 +87,19 @@ public class StockInService {
      */
     @Transactional
     public StockIn createStockIn(StockInRequest req, Long purchaseOrderId) {
+        return saveStockIn(req, purchaseOrderId, null, true);
+    }
+
+    /**
+     * Tạo phiếu nhập kho điều chỉnh tự động khi duyệt phiếu kiểm kê có mặt hàng đếm dư.
+     * Không bắt buộc nhà cung cấp và giữ nguyên giá vốn danh mục sản phẩm hiện tại.
+     */
+    @Transactional
+    public StockIn createAdjustmentStockIn(StockInRequest req, Long stockCountId) {
+        return saveStockIn(req, null, stockCountId, false);
+    }
+
+    private StockIn saveStockIn(StockInRequest req, Long purchaseOrderId, Long stockCountId, boolean updateCatalogCost) {
         String clientRequestId = req.getClientRequestId() != null && !req.getClientRequestId().isBlank()
                 ? req.getClientRequestId().trim() : null;
         if (clientRequestId != null) {
@@ -113,6 +126,7 @@ public class StockInService {
                 .branch(branch)
                 .supplier(supplier)
                 .purchaseOrderId(purchaseOrderId)
+                .stockCountId(stockCountId)
                 .employeeId(req.getEmployeeId())
                 .note(req.getNote())
                 .clientRequestId(clientRequestId)
@@ -151,15 +165,20 @@ public class StockInService {
             // 2. Increment Stock in branch inventory atomically
             inventoryService.addStockAtomic(product.getId(), branch.getId(), itemReq.getQuantity());
 
-            // 3. Update latest cost price on product catalog
-            product.setCostPrice(unitCost);
-            productRepository.save(product);
+            // 3. Update latest cost price on product catalog (bỏ qua với phiếu điều chỉnh dư kiểm kê)
+            if (updateCatalogCost) {
+                product.setCostPrice(unitCost);
+                productRepository.save(product);
+            }
         }
 
         stockIn.setTotalCost(totalCost);
         StockIn saved = stockInRepository.save(stockIn);
+        String origin = purchaseOrderId != null
+                ? " (đơn đặt #" + purchaseOrderId + ")"
+                : (stockCountId != null ? " (điều chỉnh kiểm kê #" + stockCountId + ")" : "");
         audit(AuditAction.STOCK_IN, "STOCK_IN", saved.getId(), branch.getId(),
-                "Phiếu nhập #" + saved.getId() + (purchaseOrderId != null ? " (đơn đặt #" + purchaseOrderId + ")" : "") + ": " + saved.getDetails().size() + " mặt hàng, tổng " + AuditService.money(totalCost)
+                "Phiếu nhập #" + saved.getId() + origin + ": " + saved.getDetails().size() + " mặt hàng, tổng " + AuditService.money(totalCost)
                         + (supplier != null ? " - NCC " + supplier.getName() : ""));
         return saved;
     }

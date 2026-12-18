@@ -114,4 +114,56 @@ class StockCountIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON).content("{\"productId\":" + productId + ",\"countedQty\":1}"))
                 .andExpect(status().isConflict());
     }
+
+    @Test
+    @DisplayName("Kiểm kê thừa hàng: duyệt tự động sinh Phiếu nhập kho điều chỉnh gắn hai chiều và đồng bộ lô hạn dùng FEFO")
+    void surplusGeneratesAdjustmentStockInAndSyncsFefo() throws Exception {
+        String admin = tokenFor("admin");
+        long supplierId = supplierForOtherCategory(admin);
+        String p = mvc.perform(post("/api/products").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"SP kiểm kê dư\",\"salePrice\":30000,\"costPrice\":20000}"))
+                .andReturn().getResponse().getContentAsString();
+        long productId = JsonPath.<Integer>read(p, "$.data.id").longValue();
+
+        mvc.perform(post("/api/stock-in").header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"branchId\":1,\"supplierId\":" + supplierId + ",\"items\":[{\"productId\":" + productId + ",\"quantity\":50,\"unitCost\":20000}]}"));
+        assertThat(inventoryRepository.findQuantity(productId, 1L)).isEqualTo(50);
+
+        String created = mvc.perform(post("/api/stock-counts").header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"Kiểm kê phát hiện thừa 3\"}"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        long countId = JsonPath.<Integer>read(created, "$.data.id").longValue();
+
+        String nearExpiry = java.time.LocalDate.now().plusDays(10).toString();
+        mvc.perform(put("/api/stock-counts/" + countId + "/lines").header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"productId\":" + productId + ",\"countedQty\":53,\"reason\":\"MISCOUNT\",\"expiryDate\":\"" + nearExpiry + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lines[0].expiryDate").value(nearExpiry));
+
+        String approved = mvc.perform(post("/api/stock-counts/" + countId + "/approve").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("APPROVED"))
+                .andExpect(jsonPath("$.data.varianceValue").value(60000.0))
+                .andExpect(jsonPath("$.data.adjustmentStockInId").isNumber())
+                .andReturn().getResponse().getContentAsString();
+        long adjStockInId = JsonPath.<Integer>read(approved, "$.data.adjustmentStockInId").longValue();
+
+        // Tồn kho đồng bộ đúng về 53 (không bị cộng đúp)
+        assertThat(inventoryRepository.findQuantity(productId, 1L)).isEqualTo(53);
+
+        // Phiếu nhập kho điều chỉnh có lưu mã phiếu kiểm kê gốc, số lô KK-<id> và hạn dùng
+        mvc.perform(get("/api/stock-in/" + adjStockInId).header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.stockCountId").value(countId))
+                .andExpect(jsonPath("$.data.details[0].quantity").value(3))
+                .andExpect(jsonPath("$.data.details[0].lotNumber").value("KK-" + countId))
+                .andExpect(jsonPath("$.data.details[0].expiryDate").value(nearExpiry));
+
+        // Lô hàng dư có hạn dùng cận date xuất hiện trong báo cáo FEFO
+        mvc.perform(get("/api/expiry?days=30").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.lots[?(@.stockInId==" + adjStockInId + ")].remainingQty")
+                        .value(org.hamcrest.Matchers.hasItem(3)));
+    }
 }

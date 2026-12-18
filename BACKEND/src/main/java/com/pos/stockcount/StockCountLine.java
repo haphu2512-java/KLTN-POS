@@ -58,6 +58,10 @@ public class StockCountLine {
     @JsonSerialize(using = CostPriceSerializer.class)
     private BigDecimal unitCost;
 
+    /** Hạn sử dụng khai cho phần hàng đếm dư (tùy chọn), chuyển sang phiếu nhập điều chỉnh để theo dõi FEFO */
+    @Column(name = "expiry_date")
+    private java.time.LocalDate expiryDate;
+
     @Transient
     public int getDifference() {
         return (countedQty != null ? countedQty : 0) - (systemQty != null ? systemQty : 0);

@@ -7,6 +7,9 @@ import com.pos.inventory.InventoryRepository;
 import com.pos.inventory.InventoryService;
 import com.pos.product.Product;
 import com.pos.product.ProductRepository;
+import com.pos.purchase.StockIn;
+import com.pos.purchase.StockInRequest;
+import com.pos.purchase.StockInService;
 import com.pos.security.CurrentUserService;
 import com.pos.shift.ShiftService;
 import com.pos.user.Role;
@@ -40,13 +43,18 @@ public class StockCountService {
     private final ProductRepository productRepository;
     private final InventoryRepository inventoryRepository;
     private final InventoryService inventoryService;
+    private final StockInService stockInService;
     private final CurrentUserService currentUserService;
     private final ShiftService shiftService;
 
     @Autowired(required = false)
     private AuditService auditService;
 
-    public record LineRequest(Long productId, String barcode, Integer countedQty, AdjustmentReason reason, Boolean add) {}
+    public record LineRequest(Long productId, String barcode, Integer countedQty, AdjustmentReason reason, Boolean add, LocalDate expiryDate) {
+        public LineRequest(Long productId, String barcode, Integer countedQty, AdjustmentReason reason, Boolean add) {
+            this(productId, barcode, countedQty, reason, add, null);
+        }
+    }
 
     public record ReasonTotal(AdjustmentReason reason, String label, long quantity, BigDecimal value) {}
 
@@ -108,6 +116,15 @@ public class StockCountService {
         }
         line.setCountedQty(newQty);
         if (req.reason() != null) line.setReason(req.reason());
+        if (req.expiryDate() != null && req.expiryDate().isBefore(LocalDate.now())) {
+            throw new BusinessException("EXPIRY_IN_PAST",
+                    product.getName() + ": hạn sử dụng đã qua, không nhập điều chỉnh hàng hết hạn");
+        }
+        if (line.getDifference() <= 0) {
+            line.setExpiryDate(null);
+        } else if (!Boolean.TRUE.equals(req.add()) || req.expiryDate() != null) {
+            line.setExpiryDate(req.expiryDate());
+        }
         return named(repository.save(c));
     }
 
@@ -150,14 +167,37 @@ public class StockCountService {
 
         BigDecimal variance = BigDecimal.ZERO;
         List<String> changes = new ArrayList<>();
+        List<StockInRequest.Item> surplusItems = new ArrayList<>();
         for (StockCountLine l : c.getLines()) {
             int diff = l.getDifference();
             if (diff == 0) continue;
-            inventoryService.adjustStockAtomic(l.getProductId(), c.getBranchId(), diff);
             BigDecimal cost = l.getUnitCost() != null ? l.getUnitCost() : BigDecimal.ZERO;
             variance = variance.add(cost.multiply(BigDecimal.valueOf(diff)));
+            if (diff < 0) {
+                // Hàng thiếu: xuất hủy / trừ hao hụt trực tiếp khỏi tồn kho
+                inventoryService.adjustStockAtomic(l.getProductId(), c.getBranchId(), diff);
+            } else {
+                // Hàng thừa: gom vào phiếu nhập kho điều chỉnh để đồng bộ lịch sử nhập kho và hạn dùng FEFO
+                StockInRequest.Item item = new StockInRequest.Item();
+                item.setProductId(l.getProductId());
+                item.setQuantity(diff);
+                item.setUnitCost(cost);
+                item.setLotNumber("KK-" + c.getId());
+                item.setExpiryDate(l.getExpiryDate());
+                surplusItems.add(item);
+            }
             changes.add(l.getProductName() + " " + (diff > 0 ? "+" : "") + diff
                     + (l.getReason() != null ? " (" + l.getReason().getLabel() + ")" : ""));
+        }
+        if (!surplusItems.isEmpty()) {
+            StockInRequest adjReq = new StockInRequest();
+            adjReq.setBranchId(c.getBranchId());
+            adjReq.setEmployeeId(actor.getId());
+            adjReq.setClientRequestId("stock-count-adj-" + c.getId());
+            adjReq.setNote("Nhập điều chỉnh dư kiểm kê #" + c.getId());
+            adjReq.setItems(surplusItems);
+            StockIn adjSlip = stockInService.createAdjustmentStockIn(adjReq, c.getId());
+            c.setAdjustmentStockInId(adjSlip.getId());
         }
         c.setStatus(StockCountStatus.APPROVED);
         c.setApprovedBy(actor.getId());
@@ -165,8 +205,10 @@ public class StockCountService {
         c.setVarianceValue(variance);
         StockCount saved = repository.save(c);
         if (auditService != null) {
+            String slipNote = c.getAdjustmentStockInId() != null
+                    ? " (tạo phiếu nhập điều chỉnh #" + c.getAdjustmentStockInId() + ")" : "";
             auditService.log(AuditAction.STOCK_ADJUSTMENT, "STOCK_COUNT", c.getId(), c.getBranchId(),
-                    "Duyệt phiếu kiểm kê #" + c.getId() + ": " + (changes.isEmpty() ? "không chênh lệch"
+                    "Duyệt phiếu kiểm kê #" + c.getId() + slipNote + ": " + (changes.isEmpty() ? "khớp tồn, không chênh lệch"
                             : String.join(", ", changes)) + " - giá trị " + AuditService.money(variance));
         }
         fillNames(saved);

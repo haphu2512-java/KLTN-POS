@@ -59,6 +59,10 @@ public class StockCount {
     @Column(name = "variance_value", precision = 14, scale = 2)
     private BigDecimal varianceValue;
 
+    /** Mã phiếu nhập kho điều chỉnh tự sinh khi duyệt các mặt hàng đếm dư; null nếu không có dòng dư */
+    @Column(name = "adjustment_stock_in_id")
+    private Long adjustmentStockInId;
+
     @Builder.Default
     @OneToMany(mappedBy = "stockCount", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("id ASC")

@@ -111,7 +111,7 @@ Backend chia theo tính năng trong `BACKEND/src/main/java/com/pos/<module>/`; f
 | Kho | `inventory/`, `purchase/`, `expiry/` | Phiếu nhập (số lô, hạn dùng), điều chuyển chi nhánh, cảnh báo cận date |
 | Nhà cung cấp + danh mục | `purchase/` (`SupplierCategoryRule`) | **Quy tắc chung**: NCC chỉ được nhập/đặt đúng danh mục mình bán. Dùng lại `SupplierCategoryRule`, không viết quy tắc riêng |
 | Đơn đặt hàng NCC | `purchaseorder/` | Nháp → Gửi → Nhận (đủ hoặc từng phần, mỗi lần nhận tạo phiếu nhập có `purchase_order_id`) → Hoàn tất/Hủy. Lập từ đề xuất AI, tách đơn theo danh mục, xóa dòng, bắt buộc ngày giao khi gửi (PR #65). Không cho nhận vượt số đặt |
-| Kiểm kê | `stockcount/` | Quét đếm, lý do chênh lệch, quản lý duyệt mới điều chỉnh tồn; báo cáo hao hụt |
+| Kiểm kê | `stockcount/` | Quét đếm, lý do chênh lệch; quản lý duyệt: hàng thiếu trừ xuất hao hụt, hàng thừa tự sinh phiếu nhập kho điều chỉnh (`stock_in.stock_count_id`, lô `KK-#id`, hạn dùng FEFO); báo cáo hao hụt |
 | Dự báo AI | `forecast/` | `ForecastCalculator` (công thức), job 02:00 hằng đêm lưu `forecast_result`. Bản Python ở `AI_FORECAST/` phải cho cùng kết quả (`ForecastParityTest`) |
 | Trợ lý hỏi đáp | `assistant/` | Luật từ khóa trước, Gemini dự phòng chỉ phân loại câu hỏi |
 | Khách hàng, điểm, khuyến mãi | `customer/`, `loyalty/`, `promotion/` | Xem `docs/tich-diem-doi-diem.md` |
@@ -119,7 +119,7 @@ Backend chia theo tính năng trong `BACKEND/src/main/java/com/pos/<module>/`; f
 | Ghép điện thoại | `scanner/` | Ghép bằng QR, kênh `/topic/terminals/{id}/scans` |
 | Bảo mật, chi nhánh | `security/`, `branch/`, `user/`, `auth/` | Chi nhánh nằm trong JWT; đổi chi nhánh phải đăng nhập lại |
 
-Database: schema theo Flyway ở `BACKEND/src/main/resources/db/migration/` (V1 baseline → **V4** `stock_in.purchase_order_id`). ERD và sơ đồ ở thư mục dự án `erd/` và `tai-lieu-kltn/so-do/` (file `.mmd` + `.png`).
+Database: schema theo Flyway ở `BACKEND/src/main/resources/db/migration/` (V1 baseline → **V5** `stock_count_adjustment_slip`). ERD và sơ đồ ở thư mục dự án `erd/` và `tai-lieu-kltn/so-do/` (file `.mmd` + `.png`).
 
 ---
 

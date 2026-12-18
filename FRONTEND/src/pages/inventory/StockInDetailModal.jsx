@@ -5,7 +5,8 @@ export default function StockInDetailModal({
   isOpen,
   onClose,
   slip,
-  onOpenPurchaseOrder
+  onOpenPurchaseOrder,
+  onOpenStockCount
 }) {
   if (!slip) return null;
 
@@ -110,6 +111,15 @@ export default function StockInDetailModal({
                 {onOpenPurchaseOrder && (
                   <Button size="sm" variant="ghost" onClick={() => onOpenPurchaseOrder(slip.purchaseOrderId)} style={{ marginLeft: '6px' }}>
                     Mở đơn
+                  </Button>
+                )}
+              </>
+            ) : slip.stockCountId ? (
+              <>
+                <strong>Nhập điều chỉnh dư từ phiếu kiểm kê #{slip.stockCountId}</strong>
+                {onOpenStockCount && (
+                  <Button size="sm" variant="ghost" onClick={() => onOpenStockCount(slip.stockCountId)} style={{ marginLeft: '6px' }}>
+                    Mở phiếu kiểm kê
                   </Button>
                 )}
               </>

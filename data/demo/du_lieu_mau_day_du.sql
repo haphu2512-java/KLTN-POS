@@ -1031,6 +1031,27 @@ UPDATE stock_count c SET variance_value = (
   SELECT COALESCE(SUM((l.counted_qty - l.system_qty) * l.unit_cost), 0) FROM stock_count_line l WHERE l.stock_count_id = c.id)
 WHERE c.id > @mx_sc AND c.status = 'APPROVED';
 
+-- Phiếu kiểm kê đã duyệt có mặt hàng dư: sinh phiếu nhập kho điều chỉnh gắn hai chiều
+SET @mx_si_adj = (SELECT COALESCE(MAX(id), 0) FROM stock_in);
+INSERT INTO stock_in (branch_id, supplier_id, purchase_order_id, stock_count_id, employee_id, total_cost, note, created_at)
+SELECT c.branch_id, NULL, NULL, c.id, c.approved_by,
+       SUM((l.counted_qty - l.system_qty) * l.unit_cost),
+       CONCAT('[DEMO] Nhập điều chỉnh dư kiểm kê #', c.id),
+       c.approved_at
+FROM stock_count c
+JOIN stock_count_line l ON l.stock_count_id = c.id
+WHERE c.id > @mx_sc AND c.status = 'APPROVED' AND l.counted_qty > l.system_qty
+GROUP BY c.id, c.branch_id, c.approved_by, c.approved_at;
+INSERT IGNORE INTO demo_seed_rows SELECT 'stock_in', id FROM stock_in WHERE id > @mx_si_adj;
+INSERT INTO stock_in_detail (stock_in_id, product_id, quantity, unit_cost, lot_number, expiry_date)
+SELECT s.id, l.product_id, l.counted_qty - l.system_qty, l.unit_cost, CONCAT('KK-', s.stock_count_id), NULL
+FROM stock_in s
+JOIN stock_count_line l ON l.stock_count_id = s.stock_count_id
+WHERE s.id > @mx_si_adj AND l.counted_qty > l.system_qty;
+UPDATE stock_count c
+JOIN stock_in s ON s.id > @mx_si_adj AND s.stock_count_id = c.id
+SET c.adjustment_stock_in_id = s.id;
+
 -- =====================================================================
 -- 17. NHẬT KÝ HỆ THỐNG
 -- =====================================================================
