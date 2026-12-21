@@ -29,9 +29,15 @@ export const saleService = {
     return res?.data !== undefined ? res.data : res;
   },
 
-  /** Hoàn trả từng món: items [{ detailId, quantity }] (rỗng = trả hết). Trả { invoice, invoiceReturn } */
-  async createReturn(id, { items, reason, approvalToken }) {
-    const res = await api.post(`/invoices/${id}/returns`, { items, reason, approvalToken });
+  /** Hoàn trả từng món: items [{ detailId, quantity }] (rỗng = trả hết), restock=false ghi hao hụt kiểm kê. Trả { invoice, invoiceReturn } */
+  async createReturn(id, { items, reason, approvalToken, restock = true, lossReason = null }) {
+    const res = await api.post(`/invoices/${id}/returns`, {
+      items,
+      reason,
+      approvalToken,
+      restock,
+      lossReason: restock ? null : (lossReason || 'DAMAGED'),
+    });
     return res?.data !== undefined ? res.data : res;
   },
 

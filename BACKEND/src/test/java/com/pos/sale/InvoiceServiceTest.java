@@ -14,6 +14,10 @@ import com.pos.product.Product;
 import com.pos.product.ProductRepository;
 import com.pos.promotion.PromotionService;
 import com.pos.shift.ShiftService;
+import com.pos.stockcount.AdjustmentReason;
+import com.pos.stockcount.StockCount;
+import com.pos.stockcount.StockCountRepository;
+import com.pos.stockcount.StockCountStatus;
 import com.pos.user.Role;
 import com.pos.user.User;
 import org.junit.jupiter.api.BeforeEach;
@@ -73,6 +77,9 @@ class InvoiceServiceTest {
     @Mock
     private InvoiceReturnRepository invoiceReturnRepository;
 
+    @Mock
+    private StockCountRepository stockCountRepository;
+
     private InvoiceService invoiceService;
 
     @BeforeEach
@@ -81,7 +88,8 @@ class InvoiceServiceTest {
         LoyaltyService loyaltyService = new LoyaltyService(customerRepository, pointTransactionRepository,
                 new LoyaltyPolicy(BigDecimal.valueOf(10000), BigDecimal.valueOf(1000), BigDecimal.valueOf(50), 10));
         invoiceService = new InvoiceService(invoiceRepository, branchRepository, customerRepository, productRepository,
-                inventoryService, shiftService, approvalService, loyaltyService, promotionService, invoiceReturnRepository);
+                inventoryService, shiftService, approvalService, loyaltyService, promotionService,
+                invoiceReturnRepository, stockCountRepository);
     }
 
     private final User cashier = User.builder().id(7L).username("cashier").role(Role.STAFF).currentBranchId(1L).build();
@@ -517,5 +525,46 @@ class InvoiceServiceTest {
                 () -> invoiceService.createReturn(23L, null, "Lỗi", null, cashier)).getCode());
         assertEquals("RETURN_REASON_REQUIRED", assertThrows(BusinessException.class,
                 () -> invoiceService.createReturn(23L, null, null, null, manager)).getCode());
+    }
+
+    @Test
+    @DisplayName("Trả hàng hư hỏng (restock=false): không cộng lại tồn kho bán và tự sinh phiếu hao hụt kiểm kê APPROVED")
+    void damagedReturnSkipsRestockAndCreatesShrinkageStockCount() {
+        Invoice inv = twoLineInvoice(24L);
+        inv.getDetails().get(0).getProduct().setCostPrice(BigDecimal.valueOf(20000));
+        when(invoiceRepository.findByIdForUpdate(24L)).thenReturn(Optional.of(inv));
+        when(invoiceRepository.save(any(Invoice.class))).thenAnswer(x -> x.getArgument(0));
+        when(invoiceReturnRepository.save(any(InvoiceReturn.class))).thenAnswer(x -> x.getArgument(0));
+        when(stockCountRepository.save(any(StockCount.class))).thenAnswer(x -> {
+            StockCount sc = x.getArgument(0);
+            sc.setId(99L);
+            return sc;
+        });
+        when(customerRepository.findPointsById(5L)).thenReturn(9);
+        when(customerRepository.deductPointsIfEnough(5L, 2)).thenReturn(1);
+
+        InvoiceService.ReturnResult r = invoiceService.createReturn(24L,
+                List.of(new InvoiceService.ReturnLine(101L, 1)),
+                "Vỡ nắp", null, false, AdjustmentReason.DAMAGED, manager);
+
+        // Không cộng lại tồn kho bán
+        verify(inventoryService, never()).addStockAtomic(anyLong(), anyLong(), anyInt());
+        // Số lượng đã trả vẫn được ghi nhận để không trả trùng
+        assertEquals(1, inv.getDetails().get(0).getReturnedQuantity());
+        // Phiếu hoàn trả gắn liên kết tới phiếu hao hụt tự sinh
+        assertEquals(false, r.invoiceReturn().getRestock());
+        assertEquals(AdjustmentReason.DAMAGED, r.invoiceReturn().getLossReason());
+        assertEquals(99L, r.invoiceReturn().getStockCountId());
+
+        org.mockito.ArgumentCaptor<StockCount> captor = org.mockito.ArgumentCaptor.forClass(StockCount.class);
+        verify(stockCountRepository).save(captor.capture());
+        StockCount sc = captor.getValue();
+        assertEquals(StockCountStatus.APPROVED, sc.getStatus());
+        assertEquals(BigDecimal.valueOf(-20000), sc.getVarianceValue());
+        assertEquals(1, sc.getLines().size());
+        assertEquals(1, sc.getLines().get(0).getSystemQty());
+        assertEquals(0, sc.getLines().get(0).getCountedQty());
+        assertEquals(-1, sc.getLines().get(0).getDifference());
+        assertEquals(AdjustmentReason.DAMAGED, sc.getLines().get(0).getReason());
     }
 }

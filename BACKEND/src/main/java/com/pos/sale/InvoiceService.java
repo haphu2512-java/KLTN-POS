@@ -16,6 +16,11 @@ import com.pos.product.Product;
 import com.pos.product.ProductRepository;
 import com.pos.promotion.PromotionService;
 import com.pos.shift.ShiftService;
+import com.pos.stockcount.AdjustmentReason;
+import com.pos.stockcount.StockCount;
+import com.pos.stockcount.StockCountLine;
+import com.pos.stockcount.StockCountRepository;
+import com.pos.stockcount.StockCountStatus;
 import com.pos.user.Role;
 import com.pos.user.User;
 import lombok.RequiredArgsConstructor;
@@ -51,6 +56,7 @@ public class InvoiceService {
     private final LoyaltyService loyaltyService;
     private final PromotionService promotionService;
     private final InvoiceReturnRepository invoiceReturnRepository;
+    private final StockCountRepository stockCountRepository;
 
     /** Số ngày khách được đổi trả (in trên bill). Quá hạn chỉ quản lý hoàn trả được, phải ghi lý do. */
     @Value("${pos.return.days:3}")
@@ -329,6 +335,15 @@ public class InvoiceService {
      */
     @Transactional
     public ReturnResult createReturn(Long id, List<ReturnLine> lines, String reason, String approvalToken, User actor) {
+        return createReturn(id, lines, reason, approvalToken, true, null, actor);
+    }
+
+    @Transactional
+    public ReturnResult createReturn(Long id, List<ReturnLine> lines, String reason, String approvalToken,
+                                     Boolean restockFlag, AdjustmentReason lossReason, User actor) {
+        boolean shouldRestock = !Boolean.FALSE.equals(restockFlag);
+        AdjustmentReason effectiveLossReason = shouldRestock ? null
+                : (lossReason != null ? lossReason : AdjustmentReason.DAMAGED);
         // Khóa dòng hóa đơn để 2 yêu cầu hoàn trả đồng thời không cùng cộng kho
         Invoice invoice = invoiceRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new BusinessException("INVOICE_NOT_FOUND", "Không tìm thấy hóa đơn với ID: " + id));
@@ -397,6 +412,8 @@ public class InvoiceService {
                 .branchId(invoiceBranchId)
                 .paymentMethod(invoice.getPaymentMethod() != null ? invoice.getPaymentMethod() : PaymentMethod.CASH)
                 .reason(cleanReason)
+                .restock(shouldRestock)
+                .lossReason(effectiveLossReason)
                 .createdAt(LocalDateTime.now())
                 .createdBy(actor.getId())
                 .build();
@@ -435,11 +452,56 @@ public class InvoiceService {
             ret.setApprovedBy(approvalService.checkRefundApproval(approvalToken, actor, invoiceBranchId, refund));
         }
 
-        // 4. Cộng lại kho và đánh dấu số lượng đã trả
-        for (Map.Entry<Integer, Integer> e : picked.entrySet()) {
-            InvoiceDetail d = details.get(e.getKey());
-            inventoryService.addStockAtomic(d.getProduct().getId(), invoiceBranchId, e.getValue());
-            d.setReturnedQuantity((d.getReturnedQuantity() != null ? d.getReturnedQuantity() : 0) + e.getValue());
+        // 4. Đánh dấu số lượng đã trả: hàng nguyên vẹn thì cộng lại kho bán; hàng hỏng/hết hạn thì tự ghi hao hụt kiểm kê
+        if (shouldRestock) {
+            for (Map.Entry<Integer, Integer> e : picked.entrySet()) {
+                InvoiceDetail d = details.get(e.getKey());
+                inventoryService.addStockAtomic(d.getProduct().getId(), invoiceBranchId, e.getValue());
+                d.setReturnedQuantity((d.getReturnedQuantity() != null ? d.getReturnedQuantity() : 0) + e.getValue());
+            }
+        } else {
+            LocalDateTime now = LocalDateTime.now();
+            StockCount shrinkageCount = StockCount.builder()
+                    .branchId(invoiceBranchId)
+                    .status(StockCountStatus.APPROVED)
+                    .note(truncateNote("Hao hụt từ hoàn trả HĐ #" + invoice.getId()
+                            + (cleanReason != null ? " - " + cleanReason : "")))
+                    .createdBy(actor.getId())
+                    .createdAt(now)
+                    .submittedAt(now)
+                    .approvedBy(ret.getApprovedBy() != null ? ret.getApprovedBy() : actor.getId())
+                    .approvedAt(now)
+                    .lines(new ArrayList<>())
+                    .build();
+            BigDecimal variance = BigDecimal.ZERO;
+            List<String> lossItems = new ArrayList<>();
+            for (Map.Entry<Integer, Integer> e : picked.entrySet()) {
+                InvoiceDetail d = details.get(e.getKey());
+                int qty = e.getValue();
+                d.setReturnedQuantity((d.getReturnedQuantity() != null ? d.getReturnedQuantity() : 0) + qty);
+                Product prod = d.getProduct();
+                BigDecimal unitCost = prod.getCostPrice() != null ? prod.getCostPrice() : BigDecimal.ZERO;
+                variance = variance.subtract(unitCost.multiply(BigDecimal.valueOf(qty)));
+                shrinkageCount.getLines().add(StockCountLine.builder()
+                        .stockCount(shrinkageCount)
+                        .productId(prod.getId())
+                        .productName(prod.getName())
+                        .barcode(prod.getBarcode())
+                        .systemQty(qty)
+                        .countedQty(0)
+                        .reason(effectiveLossReason)
+                        .unitCost(unitCost)
+                        .build());
+                lossItems.add(prod.getName() + " -" + qty + " (" + effectiveLossReason.getLabel() + ")");
+            }
+            shrinkageCount.setVarianceValue(variance);
+            StockCount savedCount = stockCountRepository.save(shrinkageCount);
+            if (savedCount != null) {
+                ret.setStockCountId(savedCount.getId());
+                audit(AuditAction.STOCK_ADJUSTMENT, "STOCK_COUNT", savedCount.getId(), invoiceBranchId,
+                        "Hao hụt tự động từ hoàn trả HĐ #" + invoice.getId() + ": "
+                                + String.join(", ", lossItems) + " - giá trị " + AuditService.money(variance));
+            }
         }
 
         // 5. Điểm: trả lại điểm đã dùng và thu hồi điểm đã cộng theo tỷ lệ tiền đã hoàn (cộng dồn các lần)
@@ -489,6 +551,8 @@ public class InvoiceService {
         audit(AuditAction.REFUND, "INVOICE", invoice.getId(), invoiceBranchId,
                 "Hóa đơn #" + invoice.getId() + (finalReturn ? " hoàn hết" : " hoàn một phần") + ": " + items
                         + " - hoàn " + AuditService.money(refund)
+                        + (!shouldRestock ? " (không hoàn kho bán, ghi hao hụt " + effectiveLossReason.getLabel()
+                                + (savedReturn.getStockCountId() != null ? " #" + savedReturn.getStockCountId() : "") + ")" : "")
                         + (overdue ? " (quá hạn đổi trả)" : "")
                         + (cleanReason != null ? " - lý do: " + cleanReason : "")
                         + (savedReturn.getApprovedBy() != null ? " (quản lý #" + savedReturn.getApprovedBy() + " duyệt PIN)" : ""));
