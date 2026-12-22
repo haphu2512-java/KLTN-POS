@@ -101,6 +101,12 @@ Database mới chưa có giao dịch nên Báo cáo, Dự báo AI, Ca làm, Đ�
 docker exec -i pos-mysql mysql -uroot -proot --default-character-set=utf8mb4 pos_inventory < data/demo/du_lieu_mau_day_du.sql
 ```
 
+Nạp thêm dữ liệu mẫu cho tab **Nhật ký giá** (15 sản phẩm bán chạy có 4 mốc lịch sử giá vốn/giá bán trong 90 ngày gần nhất; các sản phẩm còn lại có mốc khởi tạo `INIT`; chạy lại nhiều lần an toàn):
+
+```cmd
+docker exec -i pos-mysql mysql -uroot -proot --default-character-set=utf8mb4 pos_inventory < data\demo\demo_nhat_ky_gia.sql
+```
+
 Chạy sau khi backend đã chạy lần đầu và đã nạp BHX + NCC. Chạy lại nhiều lần được, chỉ thay dữ liệu mẫu, không đụng giao dịch thật. Chạy lại vào tối hôm trước buổi báo cáo để số liệu kéo tới đúng ngày. Chi tiết ở [`setup.md`](setup.md#nạp-dữ-liệu-mẫu-đầy-đủ-để-demo-tùy-chọn).
 
 Quy tắc mã vạch (`BarcodeRules.java`):
