@@ -108,7 +108,7 @@ Backend chia theo tính năng trong `BACKEND/src/main/java/com/pos/<module>/`; f
 |---|---|---|
 | Bán hàng (POS) | `sale/`, `approval/` | Trừ kho nguyên tử, chống gửi trùng bằng `clientRequestId`; không cho giảm giá tay (chỉ khuyến mãi/đổi điểm); hoàn trả cần PIN quản lý; trả hàng từng món (hàng hỏng `restock=false` không cộng tồn bán, tự ghi hao hụt kiểm kê `APPROVED`) |
 | Ca làm, két | `shift/`, `staff/` | Lịch ca theo chi nhánh, mở/đóng ca, thu chi, đối soát, duyệt ca lệch tiền |
-| Kho | `inventory/`, `purchase/`, `expiry/` | Phiếu nhập (số lô, bắt buộc hạn dùng cho danh mục thực phẩm/tiêu dùng theo `CategoryExpiryRule`), điều chuyển chi nhánh, cảnh báo cận date |
+| Kho | `inventory/`, `purchase/`, `expiry/` | Phiếu nhập (số lô, bắt buộc hạn dùng cho danh mục thực phẩm/tiêu dùng theo `CategoryExpiryRule`), điều chuyển chi nhánh 2 bước In-Transit (bên A xuất → bên B xác nhận nhận đủ/thiếu, thiếu tự ghi hao hụt kiểm kê), cảnh báo cận date |
 | Nhà cung cấp + danh mục | `purchase/` (`SupplierCategoryRule`) | **Quy tắc chung**: NCC chỉ được nhập/đặt đúng danh mục mình bán. Dùng lại `SupplierCategoryRule`, không viết quy tắc riêng |
 | Đơn đặt hàng NCC | `purchaseorder/` | Nháp → Gửi → Nhận (đủ hoặc từng phần, mỗi lần nhận tạo phiếu nhập có `purchase_order_id`) → Hoàn tất/Hủy. Lập từ đề xuất AI, tách đơn theo danh mục, xóa dòng, bắt buộc ngày giao khi gửi (PR #65). Không cho nhận vượt số đặt |
 | Kiểm kê | `stockcount/` | Quét đếm, lý do chênh lệch; quản lý duyệt: hàng thiếu trừ xuất hao hụt, hàng thừa tự sinh phiếu nhập kho điều chỉnh (`stock_in.stock_count_id`, lô `KK-#id`, hạn dùng FEFO); báo cáo hao hụt |
@@ -119,7 +119,7 @@ Backend chia theo tính năng trong `BACKEND/src/main/java/com/pos/<module>/`; f
 | Ghép điện thoại | `scanner/` | Ghép bằng QR, kênh `/topic/terminals/{id}/scans` |
 | Bảo mật, chi nhánh | `security/`, `branch/`, `user/`, `auth/` | Chi nhánh nằm trong JWT; đổi chi nhánh phải đăng nhập lại |
 
-Database: schema theo Flyway ở `BACKEND/src/main/resources/db/migration/` (V1 baseline → **V6** `invoice_return_disposition`). ERD và sơ đồ ở thư mục dự án `erd/` và `tai-lieu-kltn/so-do/` (file `.mmd` + `.png`).
+Database: schema theo Flyway ở `BACKEND/src/main/resources/db/migration/` (V1 baseline → **V7** `stock_transfer_two_step`). ERD và sơ đồ ở thư mục dự án `erd/` và `tai-lieu-kltn/so-do/` (file `.mmd` + `.png`).
 
 ---
 

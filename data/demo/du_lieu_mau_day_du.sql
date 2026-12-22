@@ -899,10 +899,11 @@ DELETE s FROM stock_in s WHERE s.id > @mx_si AND NOT EXISTS (SELECT 1 FROM stock
 SET @b_main = (SELECT bid FROM demo_tmp_branch WHERE k = 1);
 SET @b_2    = (SELECT bid FROM demo_tmp_branch WHERE k = 2);
 SET @mx = (SELECT COALESCE(MAX(id), 0) FROM stock_transfer);
-INSERT INTO stock_transfer (client_request_id, created_at, employee_id, from_branch_id, note, product_id, quantity, to_branch_id)
+INSERT INTO stock_transfer (client_request_id, created_at, employee_id, from_branch_id, note, product_id, quantity, to_branch_id, status, received_quantity, received_by, received_at)
 SELECT NULL, TIMESTAMP(@start + INTERVAL n.i DAY, '14:30:00') + INTERVAL k.k * 3 MINUTE, @mgr,
        IF(MOD(n.i, 30) = 15, @b_2, @b_main), 'Điều chuyển bổ sung hàng bán chạy', p.pid, 6 * (1 + MOD(n.i + k.k, 3)),
-       IF(MOD(n.i, 30) = 15, @b_main, @b_2)
+       IF(MOD(n.i, 30) = 15, @b_main, @b_2), 'RECEIVED', 6 * (1 + MOD(n.i + k.k, 3)), @mgr,
+       TIMESTAMP(@start + INTERVAL n.i DAY, '16:30:00') + INTERVAL k.k * 3 MINUTE
 FROM demo_tmp_num n
 JOIN (SELECT 0 AS k UNION ALL SELECT 1 UNION ALL SELECT 2) k
 JOIN (SELECT pid, ROW_NUMBER() OVER (ORDER BY base DESC, pid) AS rk FROM demo_tmp_prod) p ON p.rk = 1 + MOD(n.i * 7 + k.k * 11, 30)

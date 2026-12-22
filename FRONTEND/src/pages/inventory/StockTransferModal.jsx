@@ -76,7 +76,7 @@ export default function StockTransferModal({
             Hủy (Esc)
           </Button>
           <Button variant="primary" onClick={handleSubmit} disabled={saving}>
-            {saving ? 'Đang chuyển...' : 'Xác nhận điều chuyển'}
+            {saving ? 'Đang xuất chuyển...' : 'Xuất điều chuyển'}
           </Button>
         </>
       }
@@ -168,6 +168,10 @@ export default function StockTransferModal({
             onChange={(e) => setNote(e.target.value)}
             placeholder="Ví dụ: Bổ sung hàng thiếu hụt cuối tuần..."
           />
+        </div>
+        <div className="text-muted" style={{ fontSize: '12px', lineHeight: 1.4 }}>
+          Quy trình 2 bước: xuất chuyển sẽ trừ ngay tồn kho chi nhánh xuất và chuyển phiếu sang trạng thái
+          <strong> Đang vận chuyển</strong>. Tồn kho chi nhánh nhận chỉ được cộng khi quản lý bên nhận bấm xác nhận nhận hàng.
         </div>
       </form>
     </Modal>

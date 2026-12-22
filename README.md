@@ -164,7 +164,7 @@ cd AI_FORECAST && pip install -r requirements-dev.txt && python -m pytest   # xe
 - [x] Quản lý sản phẩm (mã vạch, danh mục, giá vốn, giá bán, đơn vị tính, ảnh), in tem mã vạch
 - [x] Nhập kho `POST /api/stock-in`: phiếu nhập nhiều mặt hàng, cộng tồn kho tự động
 - [x] Lịch sử nhập kho và chi tiết từng phiếu (`StockInDetailModal.jsx`)
-- [x] Điều chuyển hàng giữa chi nhánh (`StockTransferModal.jsx` + `POST /api/inventory/transfer`)
+- [x] Điều chuyển hàng giữa chi nhánh theo quy trình 2 bước In-Transit (`StockTransferModal.jsx` + `POST /api/inventory/transfer`, bên B xác nhận nhận đủ/thiếu tại `POST /api/inventory/transfers/{id}/receive`, thiếu tự ghi hao hụt kiểm kê)
 - [x] Cảnh báo hàng tồn thấp theo `min_threshold`, lọc theo danh mục và trạng thái tồn
 - [x] Xuất tồn kho ra CSV UTF-8 BOM (mở đúng tiếng Việt trên Excel)
 
@@ -348,7 +348,10 @@ Mọi API (trừ đăng nhập và `/api/scanner/ping`) cần header `Authorizat
 | GET | `/api/inventory/branch/{branchId}` | Tồn kho theo chi nhánh |
 | GET | `/api/inventory/low-stock` | Hàng dưới ngưỡng an toàn |
 | GET | `/api/inventory/product` | Tồn kho của 1 sản phẩm tại chi nhánh |
-| POST | `/api/inventory/transfer` | Điều chuyển hàng sang chi nhánh khác |
+| GET | `/api/inventory/transfers?branchId=` | Danh sách phiếu điều chuyển kho (đang vận chuyển ưu tiên lên đầu) |
+| POST | `/api/inventory/transfer` | Bước 1: Xuất điều chuyển (`IN_TRANSIT`, trừ kho A, chưa cộng kho B) |
+| POST | `/api/inventory/transfers/{id}/receive` | Bước 2: Chi nhánh B xác nhận nhận hàng (`receivedQuantity`, `lossReason`, thiếu tự ghi hao hụt kiểm kê) |
+| POST | `/api/inventory/transfers/{id}/cancel` | Hủy phiếu đang vận chuyển (hoàn tồn về kho xuất) |
 
 ### Sales & Invoices
 | Method | Endpoint | Mô tả |

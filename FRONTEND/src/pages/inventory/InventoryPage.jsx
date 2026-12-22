@@ -4,6 +4,7 @@ import { Button, Input, Table, Badge, BarcodeView, Loading } from '../../compone
 import StockInModal from './StockInModal';
 import StockTransferModal from './StockTransferModal';
 import StockInDetailModal from './StockInDetailModal';
+import StockTransferReceiveModal from './StockTransferReceiveModal';
 import BarcodePrintModal from './BarcodePrintModal';
 import ProductFormModal from './ProductFormModal';
 import ExpiryModal from './ExpiryModal';
@@ -41,12 +42,14 @@ export default function InventoryPage({
   const [suppliers, setSuppliers] = useState([]);
   const branches = useBranches([{ id: branchId, name: branchName || `Chi nhánh ${branchId}` }]);
   const [stockInHistory, setStockInHistory] = useState([]);
+  const [transfers, setTransfers] = useState([]);
+  const [receivingTransfer, setReceivingTransfer] = useState(null);
   const [loading, setLoading] = useState(true);
 
   const [currentBranchId, setCurrentBranchId] = useState(branchId || 1);
   const viewingSessionBranch = Number(currentBranchId) === Number(branchId);
   const otherBranchHint = 'Đang xem chi nhánh khác. Đăng nhập vào chi nhánh đó để nhập kho hoặc điều chuyển.';
-  const [activeTab, setActiveTab] = useState('inventory'); // 'inventory' | 'history'
+  const [activeTab, setActiveTab] = useState('inventory'); // 'inventory' | 'history' | 'transfers'
   // Cảnh báo hàng cận date / hết hạn (theo lô nhập có khai hạn dùng)
   const [expirySummary, setExpirySummary] = useState(null);
   const [isExpiryOpen, setIsExpiryOpen] = useState(false);
@@ -99,17 +102,19 @@ export default function InventoryPage({
       silentReloadRef.current = false;
       if (!silent) setLoading(true);
       try {
-        const [prodRes, invRes, supRes, slipRes] = await Promise.allSettled([
+        const [prodRes, invRes, supRes, slipRes, trRes] = await Promise.allSettled([
           productService.getProducts(),
           inventoryService.getBranchInventory(currentBranchId),
           canEdit ? purchaseService.getSuppliers() : Promise.resolve([]),
-          canEdit ? purchaseService.getStockIns(currentBranchId) : Promise.resolve([])
+          canEdit ? purchaseService.getStockIns(currentBranchId) : Promise.resolve([]),
+          canEdit ? inventoryService.listTransfers(currentBranchId) : Promise.resolve([])
         ]);
 
         const prodList = prodRes.status === 'fulfilled' ? prodRes.value : [];
         const invList = invRes.status === 'fulfilled' ? invRes.value : [];
         const supList = supRes.status === 'fulfilled' ? supRes.value : [];
         const slipList = slipRes.status === 'fulfilled' ? slipRes.value : [];
+        const trList = trRes.status === 'fulfilled' ? trRes.value : [];
 
         if (isMounted) {
           if (Array.isArray(prodList) && prodList.length > 0) {
@@ -169,6 +174,10 @@ export default function InventoryPage({
               };
             });
             setStockInHistory(mappedHistory);
+          }
+
+          if (Array.isArray(trList)) {
+            setTransfers(trList);
           }
         }
       } catch (err) {
@@ -415,7 +424,7 @@ export default function InventoryPage({
     return true;
   };
 
-  // Điều chuyển từ chi nhánh đang đăng nhập sang chi nhánh khác
+  // Điều chuyển bước 1 từ chi nhánh đang đăng nhập sang chi nhánh khác (IN_TRANSIT)
   const handleTransfer = async ({ productId, quantity, toBranchId, note, requestId }) => {
     if (isOnline) {
       try {
@@ -426,19 +435,46 @@ export default function InventoryPage({
         return false;
       }
     }
-    setProducts((prev) =>
-      prev.map((prod) => {
-        if (prod.id === productId) {
-          return { ...prod, stock: Math.max(0, prod.stock - quantity) };
-        }
-        return prod;
-      })
-    );
     const targetBranch = branches.find((b) => b.id === toBranchId);
     toast.success(
-      `Đã chuyển thành công ${quantity} sản phẩm sang ${targetBranch?.name}!`
+      `Đã xuất điều chuyển ${quantity} sản phẩm sang ${targetBranch?.name || 'chi nhánh nhận'}. Chờ bên nhận xác nhận nhận hàng.`
     );
+    setReloadKey((k) => k + 1);
     return true;
+  };
+
+  // Điều chuyển bước 2: chi nhánh nhận xác nhận nhận đủ / thiếu
+  const handleConfirmReceiveTransfer = async (id, payload) => {
+    try {
+      const updated = await inventoryService.receiveTransfer(id, payload);
+      const shortage = (updated?.quantity || 0) - (updated?.receivedQuantity || 0);
+      if (shortage > 0) {
+        toast.success(`Đã nhận ${updated.receivedQuantity}/${updated.quantity} sản phẩm. Thiếu ${shortage} đã tự ghi hao hụt kiểm kê #${updated.stockCountId}.`);
+      } else {
+        toast.success(`Đã xác nhận nhận đủ ${updated?.receivedQuantity ?? 0} sản phẩm vào kho.`);
+      }
+      setReloadKey((k) => k + 1);
+      return true;
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Không xác nhận nhận được phiếu điều chuyển.');
+      return false;
+    }
+  };
+
+  // Hủy phiếu điều chuyển đang vận chuyển (hoàn tồn về chi nhánh xuất)
+  const handleCancelTransfer = async (t) => {
+    const ok = await confirmDialog(
+      `Hủy phiếu điều chuyển #${t.id} (${t.quantity} ${t.productName || 'sản phẩm'}) và hoàn lại tồn kho cho ${t.fromBranchName || 'chi nhánh xuất'}?`,
+      { title: 'Hủy điều chuyển kho', confirmText: 'Hủy chuyển', cancelText: 'Không', danger: true }
+    );
+    if (!ok) return;
+    try {
+      await inventoryService.cancelTransfer(t.id);
+      toast.success(`Đã hủy phiếu điều chuyển #${t.id} và hoàn lại tồn kho xuất.`);
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      toast.error(err?.response?.data?.message || 'Không hủy được phiếu điều chuyển.');
+    }
   };
 
   // Nút "+ Nhập hàng" trên từng dòng: mở cùng form phiếu nhập với trang Dự báo, điền sẵn mặt hàng này
@@ -735,6 +771,116 @@ export default function InventoryPage({
     }
   ];
 
+  const incomingTransitCount = transfers.filter(
+    (t) => t.status === 'IN_TRANSIT' && Number(t.toBranchId) === Number(branchId)
+  ).length;
+
+  const transferColumns = [
+    {
+      key: 'id',
+      title: 'Mã phiếu',
+      width: '90px',
+      render: (val) => <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>DC-{val}</span>
+    },
+    {
+      key: 'direction',
+      title: 'Lộ trình',
+      width: '210px',
+      render: (_, t) => {
+        const incoming = Number(t.toBranchId) === Number(currentBranchId);
+        return (
+          <div style={{ fontSize: '12px' }}>
+            <Badge variant={incoming ? 'warning' : 'neutral'}>{incoming ? 'Nhận về' : 'Chuyển đi'}</Badge>
+            <div className="text-muted" style={{ marginTop: 2 }}>
+              {t.fromBranchName || `CN ${t.fromBranchId}`} → {t.toBranchName || `CN ${t.toBranchId}`}
+            </div>
+          </div>
+        );
+      }
+    },
+    {
+      key: 'productName',
+      title: 'Sản phẩm',
+      render: (val, t) => (
+        <div>
+          <div className="font-medium">{val || `SP #${t.productId}`}</div>
+          {t.barcode && <div className="text-muted" style={{ fontSize: 12 }}>{t.barcode}</div>}
+          {t.note && <div className="text-muted" style={{ fontSize: 11 }}>Ghi chú: {t.note}</div>}
+        </div>
+      )
+    },
+    {
+      key: 'quantity',
+      title: 'Xuất / Thực nhận',
+      width: '130px',
+      align: 'center',
+      render: (val, t) => (
+        <span className="tabular-nums font-semibold">
+          {val}
+          {t.status === 'RECEIVED' ? ` / ${t.receivedQuantity ?? val}` : ''}
+        </span>
+      )
+    },
+    {
+      key: 'status',
+      title: 'Trạng thái',
+      width: '150px',
+      render: (val, t) => {
+        if (val === 'IN_TRANSIT') return <Badge variant="warning">Đang vận chuyển</Badge>;
+        if (val === 'CANCELLED') return <Badge variant="neutral">Đã hủy</Badge>;
+        const shortage = (t.quantity || 0) - (t.receivedQuantity ?? t.quantity ?? 0);
+        if (shortage > 0) return <Badge variant="danger">Nhận thiếu (-{shortage})</Badge>;
+        return <Badge variant="success">Đã nhận đủ</Badge>;
+      }
+    },
+    {
+      key: 'createdAt',
+      title: 'Thời gian',
+      width: '150px',
+      render: (val, t) => (
+        <div style={{ fontSize: '12px' }}>
+          <div>Xuất: {val ? new Date(val).toLocaleString('vi-VN') : '—'}</div>
+          {t.receivedAt && (
+            <div className="text-muted">
+              {t.status === 'CANCELLED' ? 'Hủy: ' : 'Nhận: '}
+              {new Date(t.receivedAt).toLocaleString('vi-VN')}
+            </div>
+          )}
+        </div>
+      )
+    },
+    {
+      key: 'actions',
+      title: 'Thao tác',
+      width: '170px',
+      align: 'center',
+      render: (_, t) => {
+        const canReceive = t.status === 'IN_TRANSIT' && Number(t.toBranchId) === Number(branchId);
+        const canCancel = t.status === 'IN_TRANSIT' && Number(t.fromBranchId) === Number(branchId);
+        return (
+          <div style={{ display: 'flex', gap: '6px', justifyContent: 'center', flexWrap: 'wrap' }}>
+            {canReceive && (
+              <Button size="sm" variant="success" onClick={() => setReceivingTransfer(t)}>
+                Xác nhận nhận
+              </Button>
+            )}
+            {canCancel && (
+              <Button size="sm" variant="ghost" onClick={() => handleCancelTransfer(t)}>
+                Hủy chuyển
+              </Button>
+            )}
+            {t.stockCountId && (
+              <Button size="sm" variant="ghost" onClick={() => openStockCount(t.stockCountId)} title="Xem phiếu hao hụt kiểm kê tự sinh">
+                Kiểm kê #{t.stockCountId}
+              </Button>
+            )}
+            {!canReceive && !canCancel && !t.stockCountId && <span className="text-muted">—</span>}
+          </div>
+        );
+      }
+    }
+  ];
+
   return (
     <div className="inv-container">
       {/* Header */}
@@ -803,6 +949,16 @@ export default function InventoryPage({
 
       {/* Main Body */}
       <main className="inv-body">
+        {canEdit && incomingTransitCount > 0 && (
+          <div className="inv-expiry-banner" role="status">
+            <span>
+              <strong style={{ color: 'var(--warning-700)' }}>
+                Có {incomingTransitCount} phiếu điều chuyển đang vận chuyển chờ chi nhánh xác nhận nhận hàng
+              </strong>
+            </span>
+            <Button size="sm" variant="secondary" onClick={() => setActiveTab('transfers')}>Xem điều chuyển</Button>
+          </div>
+        )}
         {expirySummary && (expirySummary.expiredLots > 0 || expirySummary.nearLots > 0) && (
           <div className="inv-expiry-banner" role="status">
             <span>
@@ -877,13 +1033,22 @@ export default function InventoryPage({
               Danh sách tồn kho ({filteredProducts.length})
             </button>
             {canEdit && (
-            <button
-              type="button"
-              className={`inv-tab-btn ${activeTab === 'history' ? 'active' : ''}`}
-              onClick={() => setActiveTab('history')}
-            >
-              Lịch sử phiếu nhập kho ({stockInHistory.length})
-            </button>
+            <>
+              <button
+                type="button"
+                className={`inv-tab-btn ${activeTab === 'history' ? 'active' : ''}`}
+                onClick={() => setActiveTab('history')}
+              >
+                Lịch sử phiếu nhập kho ({stockInHistory.length})
+              </button>
+              <button
+                type="button"
+                className={`inv-tab-btn ${activeTab === 'transfers' ? 'active' : ''}`}
+                onClick={() => setActiveTab('transfers')}
+              >
+                Điều chuyển ({transfers.length}{incomingTransitCount > 0 ? ` · ${incomingTransitCount} chờ nhận` : ''})
+              </button>
+            </>
             )}
           </div>
 
@@ -1006,13 +1171,21 @@ export default function InventoryPage({
               </div>
             )}
           </>
-        ) : (
+        ) : activeTab === 'history' ? (
           <Table
             columns={historyColumns}
             data={stockInHistory}
             loading={loading}
             loadingText="Đang tải lịch sử nhập kho..."
             emptyText="Chưa có phiếu nhập kho nào"
+          />
+        ) : (
+          <Table
+            columns={transferColumns}
+            data={transfers}
+            loading={loading}
+            loadingText="Đang tải phiếu điều chuyển..."
+            emptyText="Chưa có phiếu điều chuyển kho nào"
           />
         )}
       </main>
@@ -1051,6 +1224,13 @@ export default function InventoryPage({
         currentBranchId={branchId}
         currentBranchName={branchName}
         onTransfer={handleTransfer}
+      />
+
+      <StockTransferReceiveModal
+        isOpen={!!receivingTransfer}
+        onClose={() => setReceivingTransfer(null)}
+        transfer={receivingTransfer}
+        onConfirm={handleConfirmReceiveTransfer}
       />
 
       <StockInDetailModal
