@@ -26,6 +26,10 @@ public class ProductService {
     @Autowired(required = false)
     private AuditService auditService;
 
+    /** Lịch sử giá vốn & giá bán theo khoảng thời gian hiệu lực */
+    @Autowired(required = false)
+    private ProductPriceHistoryService priceHistoryService;
+
     private void audit(AuditAction action, String entityType, Object entityId, Long branchId, String summary) {
         if (auditService != null) auditService.log(action, entityType, entityId, branchId, summary);
     }
@@ -76,6 +80,10 @@ public class ProductService {
         }
         audit(AuditAction.PRODUCT_CREATE, "PRODUCT", saved.getId(), null,
                 saved.getName() + " - giá bán " + AuditService.money(saved.getSalePrice()));
+        if (priceHistoryService != null) {
+            priceHistoryService.recordChange(saved, saved.getCostPrice(), saved.getSalePrice(),
+                    "PRODUCT_CREATE", "Tạo sản phẩm mới");
+        }
         return saved;
     }
 
@@ -111,6 +119,10 @@ public class ProductService {
                 .filter(Objects::nonNull).collect(Collectors.joining("; "));
         if (!changes.isEmpty()) {
             audit(AuditAction.PRICE_CHANGE, "PRODUCT", saved.getId(), null, saved.getName() + ": " + changes);
+            if (priceHistoryService != null) {
+                priceHistoryService.recordChange(saved, saved.getCostPrice(), saved.getSalePrice(),
+                        "PRODUCT_UPDATE", changes);
+            }
         }
         return saved;
     }

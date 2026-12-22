@@ -8,6 +8,7 @@ import com.pos.branch.BranchRepository;
 import com.pos.common.BusinessException;
 import com.pos.inventory.InventoryService;
 import com.pos.product.Product;
+import com.pos.product.ProductPriceHistoryService;
 import com.pos.product.ProductRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -33,6 +34,10 @@ public class StockInService {
     /** Nhật ký thao tác; để trống trong unit test dựng service bằng tay */
     @Autowired(required = false)
     private AuditService auditService;
+
+    /** Lịch sử giá vốn & giá bán theo khoảng thời gian hiệu lực */
+    @Autowired(required = false)
+    private ProductPriceHistoryService priceHistoryService;
 
     private void audit(AuditAction action, String entityType, Object entityId, Long branchId, String summary) {
         if (auditService != null) auditService.log(action, entityType, entityId, branchId, summary);
@@ -135,6 +140,7 @@ public class StockInService {
                 .build();
 
         BigDecimal totalCost = BigDecimal.ZERO;
+        List<Product> costChangedProducts = new ArrayList<>();
 
         for (StockInRequest.Item itemReq : req.getItems()) {
             Product product = productRepository.findById(itemReq.getProductId())
@@ -165,13 +171,23 @@ public class StockInService {
 
             // 3. Update latest cost price on product catalog (bỏ qua với phiếu điều chỉnh dư kiểm kê)
             if (updateCatalogCost) {
+                BigDecimal prevCost = product.getCostPrice();
                 product.setCostPrice(unitCost);
                 productRepository.save(product);
+                if (prevCost == null || prevCost.compareTo(unitCost) != 0) {
+                    costChangedProducts.add(product);
+                }
             }
         }
 
         stockIn.setTotalCost(totalCost);
         StockIn saved = stockInRepository.save(stockIn);
+        if (priceHistoryService != null) {
+            for (Product p : costChangedProducts) {
+                priceHistoryService.recordChange(p, p.getCostPrice(), p.getSalePrice(),
+                        "STOCK_IN", "Cập nhật giá vốn từ phiếu nhập #" + saved.getId());
+            }
+        }
         String origin = purchaseOrderId != null
                 ? " (đơn đặt #" + purchaseOrderId + ")"
                 : (stockCountId != null ? " (điều chỉnh kiểm kê #" + stockCountId + ")" : "");

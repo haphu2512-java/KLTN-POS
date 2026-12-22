@@ -5,6 +5,7 @@ import StockInModal from './StockInModal';
 import StockTransferModal from './StockTransferModal';
 import StockInDetailModal from './StockInDetailModal';
 import StockTransferReceiveModal from './StockTransferReceiveModal';
+import PriceHistoryTab from './PriceHistoryTab';
 import BarcodePrintModal from './BarcodePrintModal';
 import ProductFormModal from './ProductFormModal';
 import ExpiryModal from './ExpiryModal';
@@ -1048,6 +1049,13 @@ export default function InventoryPage({
               >
                 Điều chuyển ({transfers.length}{incomingTransitCount > 0 ? ` · ${incomingTransitCount} chờ nhận` : ''})
               </button>
+              <button
+                type="button"
+                className={`inv-tab-btn ${activeTab === 'priceHistory' ? 'active' : ''}`}
+                onClick={() => setActiveTab('priceHistory')}
+              >
+                Nhật ký giá
+              </button>
             </>
             )}
           </div>
@@ -1179,7 +1187,7 @@ export default function InventoryPage({
             loadingText="Đang tải lịch sử nhập kho..."
             emptyText="Chưa có phiếu nhập kho nào"
           />
-        ) : (
+        ) : activeTab === 'transfers' ? (
           <Table
             columns={transferColumns}
             data={transfers}
@@ -1187,6 +1195,8 @@ export default function InventoryPage({
             loadingText="Đang tải phiếu điều chuyển..."
             emptyText="Chưa có phiếu điều chuyển kho nào"
           />
+        ) : (
+          <PriceHistoryTab reloadKey={reloadKey} />
         )}
       </main>
 

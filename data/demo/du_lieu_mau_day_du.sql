@@ -648,10 +648,12 @@ WHERE r.full_return
 
 SET @mx_ret = (SELECT COALESCE(MAX(id), 0) FROM invoice_return);
 INSERT INTO invoice_return (approved_by, branch_id, created_at, created_by, invoice_id, payment_method,
-                            points_returned, points_revoked, reason, refund_amount, shift_session_id)
+                            points_returned, points_revoked, reason, restock, loss_reason, refund_amount, shift_session_id)
 SELECT @mgr, r.bid, r.ret_at, r.emp_id, r.inv_id, r.pm, 0, 0,
        ELT(1 + FLOOR(r.r_reason * 5), 'Hàng lỗi bao bì, móp méo', 'Khách đổi ý, hàng còn nguyên', 'Sản phẩm gần hết hạn',
            'Thu ngân quét nhầm sản phẩm', 'Khách mua trùng'),
+       IF(FLOOR(r.r_reason * 5) IN (0, 2), 0, 1),
+       CASE FLOOR(r.r_reason * 5) WHEN 0 THEN 'DAMAGED' WHEN 2 THEN 'EXPIRED' ELSE NULL END,
        (SELECT SUM(l.qty * l.unit_price) FROM demo_tmp_ret_line l WHERE l.inv_id = r.inv_id), r.sess_id
 FROM demo_tmp_ret r ORDER BY r.ret_at;
 UPDATE demo_tmp_ret r JOIN invoice_return x ON x.id > @mx_ret AND x.invoice_id = r.inv_id SET r.ret_id = x.id;

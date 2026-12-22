@@ -67,7 +67,7 @@ public class InvoiceReturn {
 
     /** true = hàng còn nguyên vẹn, cộng lại tồn kho bán; false = hàng hỏng/hết hạn, tự ghi hao hụt kiểm kê */
     @Builder.Default
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "tinyint(1) not null default 1")
     private Boolean restock = true;
 
     /** Lý do hao hụt khi restock = false (DAMAGED, EXPIRED, OTHER) */

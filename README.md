@@ -338,6 +338,7 @@ Mọi API (trừ đăng nhập và `/api/scanner/ping`) cần header `Authorizat
 | GET | `/api/products/barcode/{barcode}` | Tra cứu theo mã vạch |
 | POST | `/api/products` | Tạo sản phẩm |
 | PUT | `/api/products/{id}` | Cập nhật sản phẩm |
+| GET | `/api/products/price-history?productId=&keyword=` | Nhật ký thay đổi giá vốn và giá bán theo khoảng thời gian hiệu lực |
 | DELETE | `/api/products/{id}` | Xóa mềm sản phẩm |
 | POST | `/api/products/barcodes/sync` | (ADMIN) Đổi mã cũ không quét được sang mã nội bộ `20` + ID |
 

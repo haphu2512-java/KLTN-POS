@@ -20,6 +20,7 @@ public class ProductController {
 
     private final ProductService productService;
     private final BarcodeSyncService barcodeSyncService;
+    private final ProductPriceHistoryService priceHistoryService;
 
     @GetMapping
     @Operation(summary = "Lấy danh sách sản phẩm (hỗ trợ tìm kiếm theo tên, mã vạch hoặc lọc danh mục)")
@@ -27,6 +28,15 @@ public class ProductController {
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String category) {
         return ResponseEntity.ok(ApiResponse.ok(productService.getAllProducts(search, category)));
+    }
+
+    @GetMapping("/price-history")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
+    @Operation(summary = "Nhật ký thay đổi giá vốn và giá bán sản phẩm (từ ngày ... đến ngày ...)")
+    public ResponseEntity<ApiResponse<List<ProductPriceHistory>>> priceHistory(
+            @RequestParam(required = false) Long productId,
+            @RequestParam(required = false) String keyword) {
+        return ResponseEntity.ok(ApiResponse.ok(priceHistoryService.list(productId, keyword)));
     }
 
     @GetMapping("/{id}")

@@ -119,7 +119,7 @@ Backend chia theo tính năng trong `BACKEND/src/main/java/com/pos/<module>/`; f
 | Ghép điện thoại | `scanner/` | Ghép bằng QR, kênh `/topic/terminals/{id}/scans` |
 | Bảo mật, chi nhánh | `security/`, `branch/`, `user/`, `auth/` | Chi nhánh nằm trong JWT; đổi chi nhánh phải đăng nhập lại |
 
-Database: schema theo Flyway ở `BACKEND/src/main/resources/db/migration/` (V1 baseline → **V7** `stock_transfer_two_step`). ERD và sơ đồ ở thư mục dự án `erd/` và `tai-lieu-kltn/so-do/` (file `.mmd` + `.png`).
+Database: schema theo Flyway ở `BACKEND/src/main/resources/db/migration/` (V1 baseline → **V8** `product_price_history`). ERD và sơ đồ ở thư mục dự án `erd/` và `tai-lieu-kltn/so-do/` (file `.mmd` + `.png`).
 
 ---
 
