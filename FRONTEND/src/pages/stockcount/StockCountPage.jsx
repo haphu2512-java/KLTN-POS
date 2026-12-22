@@ -35,7 +35,7 @@ const matchCount = (c, kw) => {
  * Kiểm kê và điều chỉnh tồn kho: nhân viên kho tạo phiếu, quét mã (máy quét USB gõ mã + Enter) để đếm,
  * chọn lý do cho dòng lệch rồi gửi duyệt; quản lý duyệt thì tồn được cộng/trừ đúng phần chênh lệch.
  */
-export default function StockCountPage({ currentUser }) {
+export default function StockCountPage({ currentUser, branchId, branchName }) {
   const canApprove = currentUser?.role === 'ADMIN' || currentUser?.role === 'MANAGER';
   const [counts, setCounts] = useState([]);
   const [current, setCurrent] = useState(null);
@@ -56,16 +56,18 @@ export default function StockCountPage({ currentUser }) {
 
   const loadList = async () => {
     try {
-      setCounts(await stockCountService.list());
+      setCounts(await stockCountService.list(branchId));
     } catch (err) {
       setMessage({ error: true, text: errMsg(err, 'Không tải được danh sách phiếu') });
     }
   };
-  const loadShrinkage = () => stockCountService.shrinkage().then(setShrinkage).catch(() => setShrinkage(null));
+  const loadShrinkage = () =>
+    stockCountService.shrinkage(branchId ? { branchId } : {}).then(setShrinkage).catch(() => setShrinkage(null));
 
   useEffect(() => {
-    // Tải dữ liệu lần đầu
+    // Tải dữ liệu theo chi nhánh đang đăng nhập
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCurrent(null);
     loadList();
     loadShrinkage();
     // Mở sẵn phiếu vừa lập từ nơi khác (vd. phiếu hủy hàng hết hạn ở trang Kho)
@@ -80,7 +82,7 @@ export default function StockCountPage({ currentUser }) {
     stockCountService.reasons().then(setReasons).catch(() => {});
     productService.getProducts().then(setProducts).catch(() => {});
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [branchId]);
 
   // Trang được giữ lại khi chuyển màn hình: lần sau được mở kèm phiếu thì tải lại danh sách và mở phiếu đó
   useEffect(() => {
@@ -392,7 +394,7 @@ export default function StockCountPage({ currentUser }) {
       <header className="page-header">
         <h1 className="page-title">Kiểm kê kho</h1>
         <span className="page-subtitle">
-          Đếm hàng thực tế, ghi lý do chênh lệch (hỏng, hết hạn, mất...) và để quản lý duyệt điều chỉnh tồn
+          {branchName ? `${branchName} · ` : ''}Đếm hàng thực tế, ghi lý do chênh lệch (hỏng, hết hạn, mất...) và để quản lý duyệt điều chỉnh tồn
         </span>
       </header>
 

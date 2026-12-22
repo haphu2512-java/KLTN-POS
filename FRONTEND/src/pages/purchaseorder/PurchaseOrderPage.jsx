@@ -44,7 +44,7 @@ const matchOrder = (o, kw) => {
  * Đơn đặt hàng nhà cung cấp: lập nháp từ đề xuất AI (mỗi NCC một đơn) hoặc tạo tay, sửa số lượng / đơn giá,
  * gửi NCC, rồi nhận hàng (đủ hoặc từng phần). Mỗi lần nhận tạo một phiếu nhập kho, tồn kho tăng đúng số nhận.
  */
-export default function PurchaseOrderPage() {
+export default function PurchaseOrderPage({ branchId, branchName }) {
   const location = useLocation();
   const openedFromKey = useRef(null);
   const [orders, setOrders] = useState([]);
@@ -69,7 +69,7 @@ export default function PurchaseOrderPage() {
 
   const loadList = async () => {
     try {
-      const list = await purchaseOrderService.list();
+      const list = await purchaseOrderService.list(branchId);
       setOrders(list);
       return list;
     } catch (err) {
@@ -95,9 +95,10 @@ export default function PurchaseOrderPage() {
   };
 
   useEffect(() => {
-    // Tải dữ liệu lần đầu; mở sẵn đơn vừa lập nếu đến từ trang Dự báo
+    // Tải dữ liệu theo chi nhánh đang đăng nhập; mở sẵn đơn vừa lập nếu đến từ trang Dự báo
     const openId = location.state?.openOrderId;
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCurrent(null);
     loadList().then((list) => {
       const found = openId && list.find((o) => o.id === openId);
       if (found) {
@@ -112,7 +113,7 @@ export default function PurchaseOrderPage() {
     purchaseService.getSuppliers().then(setSuppliers).catch(() => { });
     productService.getProducts().then(setProducts).catch(() => { });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [branchId]);
 
   // Trang được giữ lại khi chuyển màn hình: lần sau đến từ trang Dự báo thì tải lại và mở đơn vừa lập
   useEffect(() => {
@@ -572,7 +573,7 @@ export default function PurchaseOrderPage() {
       <header className="page-header">
         <h1 className="page-title">Đặt hàng nhà cung cấp</h1>
         <span className="page-subtitle">
-          Lập đơn từ đề xuất nhập hàng của AI, gửi nhà cung cấp và nhận hàng vào kho
+          {branchName ? `${branchName} · ` : ''}Lập đơn từ đề xuất nhập hàng của AI, gửi nhà cung cấp và nhận hàng vào kho
         </span>
       </header>
 

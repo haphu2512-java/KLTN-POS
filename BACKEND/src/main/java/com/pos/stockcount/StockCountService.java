@@ -62,7 +62,7 @@ public class StockCountService {
     public record Shrinkage(LocalDate from, LocalDate to, List<ReasonTotal> byReason, BigDecimal totalLoss, BigDecimal totalGain) {}
 
     public List<StockCount> list(Long requestedBranchId) {
-        Long branchId = currentUserService.branchForRead(requestedBranchId, true);
+        Long branchId = currentUserService.branchForRead(requestedBranchId, false);
         List<StockCount> list = repository.findRecent(branchId, PageRequest.of(0, 100));
         list.forEach(this::fillNames);
         return list;
@@ -229,7 +229,7 @@ public class StockCountService {
 
     /** Báo cáo hao hụt theo lý do trong khoảng ngày (theo ngày duyệt) */
     public Shrinkage shrinkage(Long requestedBranchId, LocalDate from, LocalDate to) {
-        Long branchId = currentUserService.branchForRead(requestedBranchId, true);
+        Long branchId = currentUserService.branchForRead(requestedBranchId, false);
         LocalDate end = to != null ? to : LocalDate.now();
         LocalDate start = from != null ? from : end.withDayOfMonth(1);
         List<ReasonTotal> rows = repository.shrinkageByReason(branchId, start.atStartOfDay(), end.plusDays(1).atStartOfDay())
