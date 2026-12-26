@@ -18,6 +18,7 @@ const TABLE_PAGE_SIZE = 50;
 
 export default function ForecastPage({
   branchId = 1,
+  branchName,
   isOnline = true,
   onCreateStockInDraft,
   onOpenPurchaseOrder
@@ -102,6 +103,14 @@ export default function ForecastPage({
       isMounted = false;
     };
   }, [selectedProductId, branchId, forecastDays, algorithm, isOnline]);
+
+  const stockByProductId = useMemo(() => {
+    const map = new Map();
+    backendForecasts.forEach((f) => {
+      if (f.productId != null && f.currentStock != null) map.set(f.productId, f.currentStock);
+    });
+    return map;
+  }, [backendForecasts]);
 
   // Selected product details
   const selectedProduct = useMemo(() => {
@@ -390,7 +399,9 @@ export default function ForecastPage({
       {/* Header */}
       <header className="page-header">
         <h1 className="page-title">Dự báo nhu cầu</h1>
-        <span className="page-subtitle">Gợi ý nhập hàng dựa trên doanh số 30 ngày gần nhất</span>
+        <span className="page-subtitle">
+          {branchName ? `${branchName} · ` : ''}Gợi ý nhập hàng dựa trên doanh số 30 ngày gần nhất
+        </span>
       </header>
 
       {/* Main Workspace */}
@@ -502,7 +513,7 @@ export default function ForecastPage({
             >
               {products.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} (Tồn: {p.stock} {p.unit})
+                  {p.name} (Tồn: {stockByProductId.get(p.id) ?? p.stock} {p.unit})
                 </option>
               ))}
             </select>

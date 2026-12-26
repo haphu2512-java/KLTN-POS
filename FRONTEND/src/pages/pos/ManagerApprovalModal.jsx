@@ -4,20 +4,16 @@ import { approvalService } from '../../services/approvalService';
 import { formatCurrency } from '../../utils/formatters';
 
 /**
- * Quản lý nhập tài khoản + PIN ngay trên máy POS để duyệt cho thu ngân:
- * purpose = 'discount' (giảm giá vượt hạn mức) hoặc 'refund' (hoàn trả hàng).
+ * Quản lý nhập tài khoản + PIN ngay trên máy POS để duyệt hoàn trả hàng cho thu ngân.
  * onApproved nhận { token, approverName, maxDiscount }.
  */
 export default function ManagerApprovalModal({
   isOpen,
   onClose,
   amount,
-  maxWithoutApproval,
   reason,
-  onApproved,
-  purpose = 'discount'
+  onApproved
 }) {
-  const isRefund = purpose === 'refund';
   const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
@@ -38,9 +34,7 @@ export default function ManagerApprovalModal({
     setLoading(true);
     setError('');
     try {
-      const grant = isRefund
-        ? await approvalService.approveRefund(username.trim(), pin, amount)
-        : await approvalService.approveDiscount(username.trim(), pin, amount);
+      const grant = await approvalService.approveRefund(username.trim(), pin, amount);
       onApproved(grant);
     } catch (err) {
       setError(err.response?.data?.message || 'Không duyệt được, kiểm tra kết nối.');
@@ -54,7 +48,7 @@ export default function ManagerApprovalModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={isRefund ? 'Cần quản lý duyệt hoàn trả' : 'Cần quản lý duyệt giảm giá'}
+      title="Cần quản lý duyệt hoàn trả"
       maxWidth="420px"
       footer={
         <>
@@ -67,10 +61,7 @@ export default function ManagerApprovalModal({
     >
       <form id="manager-approval-form" onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <div style={{ fontSize: '13px', lineHeight: 1.5 }}>
-          {isRefund ? 'Hoàn cho khách' : 'Giảm'} <strong>{formatCurrency(amount)}</strong>
-          {maxWithoutApproval != null && (
-            <> (thu ngân được tự giảm tối đa {formatCurrency(maxWithoutApproval)})</>
-          )}
+          Hoàn cho khách <strong>{formatCurrency(amount)}</strong>
           {reason && (
             <div style={{ color: 'var(--text-muted)' }}>Lý do: {reason}</div>
           )}

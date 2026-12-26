@@ -2,6 +2,7 @@ package com.pos.sale;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
+import com.pos.stockcount.AdjustmentReason;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -63,6 +64,20 @@ public class InvoiceReturn {
 
     @Column(length = 255)
     private String reason;
+
+    /** true = hàng còn nguyên vẹn, cộng lại tồn kho bán; false = hàng hỏng/hết hạn, tự ghi hao hụt kiểm kê */
+    @Builder.Default
+    @Column(nullable = false, columnDefinition = "tinyint(1) not null default 1")
+    private Boolean restock = true;
+
+    /** Lý do hao hụt khi restock = false (DAMAGED, EXPIRED, OTHER) */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "loss_reason", length = 20)
+    private AdjustmentReason lossReason;
+
+    /** Phiếu kiểm kê xuất hao hụt (APPROVED) tự động sinh ra khi trả hàng hỏng */
+    @Column(name = "stock_count_id")
+    private Long stockCountId;
 
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;

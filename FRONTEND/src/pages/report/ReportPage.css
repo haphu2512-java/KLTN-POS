@@ -177,3 +177,57 @@
   height: 10px;
   border-radius: 2px;
 }
+
+/*
+ * In báo cáo. Các file CSS khác (Ca làm, In tem mã vạch) có luật toàn cục
+ * `@media print { body * { visibility: hidden } }` nên nếu không bật lại thì bản in trắng trơn.
+ * Selector `.report-container *` có độ ưu tiên cao hơn `body *` nên hiện lại đúng phần báo cáo.
+ */
+@media print {
+  html,
+  body,
+  #root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .report-container,
+  .report-container * {
+    visibility: visible;
+  }
+
+  .report-container {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    background: #ffffff;
+    color: #000000;
+  }
+
+  .report-body {
+    overflow: visible;
+    padding: 0;
+  }
+
+  /* Bỏ các nút, bộ lọc, tab chuyển chế độ khỏi bản in */
+  .report-filter-bar,
+  .report-view-tabs {
+    display: none !important;
+  }
+
+  .report-card,
+  .report-kpi-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-shadow: none !important;
+  }
+
+  .table-container {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+}

@@ -32,6 +32,7 @@ FRONTEND/node_modules/
 node_modules/
 FRONTEND/dist/
 FRONTEND/dist-ssr/
+FRONTEND/release/
 dist/
 dist-ssr/
 .npm

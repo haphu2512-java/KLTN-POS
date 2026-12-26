@@ -162,12 +162,12 @@
 /* Print CSS Media Queries */
 @media print {
   /* Hide the rest of the application completely */
-  body * {
+  body.printing-barcode * {
     visibility: hidden;
   }
 
-  .barcode-print-printable-area,
-  .barcode-print-printable-area * {
+  body.printing-barcode .barcode-print-printable-area,
+  body.printing-barcode .barcode-print-printable-area * {
     visibility: visible;
   }
 

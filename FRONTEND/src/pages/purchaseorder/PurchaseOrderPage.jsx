@@ -8,6 +8,7 @@ import { formatCurrency, formatDateTime } from '../../utils/formatters';
 import '../../components/layout/ManagePage.css';
 import { confirmDialog } from '../../components/common/toastStore';
 import { DATA_EVENTS, emitDataChange } from '../../utils/dataEvents';
+import { requiresExpiry, suggestedExpiryDate } from '../../utils/categoryExpiry';
 import { useDateRangeFilter } from '../../hooks/useDateRangeFilter';
 import DateRangeFilterBar from '../../components/common/DateRangeFilterBar';
 
@@ -43,7 +44,7 @@ const matchOrder = (o, kw) => {
  * Đơn đặt hàng nhà cung cấp: lập nháp từ đề xuất AI (mỗi NCC một đơn) hoặc tạo tay, sửa số lượng / đơn giá,
  * gửi NCC, rồi nhận hàng (đủ hoặc từng phần). Mỗi lần nhận tạo một phiếu nhập kho, tồn kho tăng đúng số nhận.
  */
-export default function PurchaseOrderPage() {
+export default function PurchaseOrderPage({ branchId, branchName }) {
   const location = useLocation();
   const openedFromKey = useRef(null);
   const [orders, setOrders] = useState([]);
@@ -68,7 +69,7 @@ export default function PurchaseOrderPage() {
 
   const loadList = async () => {
     try {
-      const list = await purchaseOrderService.list();
+      const list = await purchaseOrderService.list(branchId);
       setOrders(list);
       return list;
     } catch (err) {
@@ -82,7 +83,7 @@ export default function PurchaseOrderPage() {
       setShowAllSuppliers(false);
       setExpectedError(null);
       // Danh mục NCC có thể vừa sửa ở trang Đối tác: tải lại để gợi ý đúng
-      purchaseService.getSuppliers().then(setSuppliers).catch(() => {});
+      purchaseService.getSuppliers().then(setSuppliers).catch(() => { });
     }
     setCurrent(order);
     const qty = {};
@@ -94,9 +95,10 @@ export default function PurchaseOrderPage() {
   };
 
   useEffect(() => {
-    // Tải dữ liệu lần đầu; mở sẵn đơn vừa lập nếu đến từ trang Dự báo
+    // Tải dữ liệu theo chi nhánh đang đăng nhập; mở sẵn đơn vừa lập nếu đến từ trang Dự báo
     const openId = location.state?.openOrderId;
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCurrent(null);
     loadList().then((list) => {
       const found = openId && list.find((o) => o.id === openId);
       if (found) {
@@ -108,10 +110,10 @@ export default function PurchaseOrderPage() {
       setMessage({ text: location.state.message });
     }
     openedFromKey.current = location.key;
-    purchaseService.getSuppliers().then(setSuppliers).catch(() => {});
-    productService.getProducts().then(setProducts).catch(() => {});
+    purchaseService.getSuppliers().then(setSuppliers).catch(() => { });
+    productService.getProducts().then(setProducts).catch(() => { });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [branchId]);
 
   // Trang được giữ lại khi chuyển màn hình: lần sau đến từ trang Dự báo thì tải lại và mở đơn vừa lập
   useEffect(() => {
@@ -266,7 +268,7 @@ export default function PurchaseOrderPage() {
     const last = lines.length === 1;
     const ok = await confirmDialog(
       `Xóa "${line.productName}" khỏi đơn #${current.id}?`
-        + (last ? ' Đây là mặt hàng cuối cùng, đơn sẽ trống và chưa gửi được cho đến khi thêm hàng.' : ''),
+      + (last ? ' Đây là mặt hàng cuối cùng, đơn sẽ trống và chưa gửi được cho đến khi thêm hàng.' : ''),
       { title: 'Xóa mặt hàng khỏi đơn', confirmText: 'Xóa', cancelText: 'Không', danger: true }
     );
     if (!ok) return;
@@ -292,17 +294,44 @@ export default function PurchaseOrderPage() {
     if (o) await refreshWith(o);
   };
 
+  const lineNeedsExpiry = (l) => requiresExpiry(lineCategory(l));
+  const missingReceiveExpiryLines = lines.filter((l) => {
+    const qty = Math.min(remainingOf(l), Math.max(0, Math.floor(Number(receiveQty[l.productId]) || 0)));
+    return qty > 0 && lineNeedsExpiry(l) && !receiveExpiry[l.productId];
+  });
+
+  const fillSuggestedReceiveExpiries = () => {
+    setReceiveExpiry((prev) => {
+      const next = { ...prev };
+      lines.forEach((l) => {
+        const qty = Math.min(remainingOf(l), Math.max(0, Math.floor(Number(receiveQty[l.productId]) || 0)));
+        if (qty > 0 && lineNeedsExpiry(l) && !next[l.productId]) {
+          next[l.productId] = suggestedExpiryDate(lineCategory(l));
+        }
+      });
+      return next;
+    });
+  };
+
   const receive = async () => {
     const payload = lines
       .map((l) => ({
         productId: l.productId,
-        quantity: Number(receiveQty[l.productId]) || 0,
+        quantity: Math.min(remainingOf(l), Math.max(0, Math.floor(Number(receiveQty[l.productId]) || 0))),
         unitCost: l.unitCost,
         expiryDate: receiveExpiry[l.productId] || undefined,
       }))
       .filter((l) => l.quantity > 0);
     if (payload.length === 0) {
       setMessage({ error: true, text: 'Nhập số lượng nhận cho ít nhất một mặt hàng' });
+      return;
+    }
+    if (missingReceiveExpiryLines.length > 0) {
+      const first = missingReceiveExpiryLines[0];
+      setMessage({
+        error: true,
+        text: `"${first.productName}" (danh mục "${lineCategory(first)}") bắt buộc phải nhập Hạn sử dụng trước khi nhận hàng vào kho`,
+      });
       return;
     }
     const res = await run(
@@ -326,7 +355,7 @@ export default function PurchaseOrderPage() {
     const names = [...orderCategories.values()];
     const ok = await confirmDialog(
       `Tách đơn #${current.id} thành ${splitGroups} đơn, mỗi đơn một danh mục (${names.join(', ')}). `
-        + 'Mỗi đơn tự gán nhà cung cấp có bán danh mục đó; danh mục chưa ai bán thì để trống nhà cung cấp.',
+      + 'Mỗi đơn tự gán nhà cung cấp có bán danh mục đó; danh mục chưa ai bán thì để trống nhà cung cấp.',
       { title: 'Tách ra các đơn theo danh mục', confirmText: 'Tách đơn', cancelText: 'Không' }
     );
     if (!ok) return;
@@ -429,71 +458,94 @@ export default function PurchaseOrderPage() {
     { key: 'amount', title: 'Thành tiền', align: 'right', width: 120, render: (_, l) => formatCurrency((l.orderedQty || 0) * (Number(l.unitCost) || 0)) },
     ...(editable
       ? [{
-          key: 'remove',
-          title: '',
-          align: 'center',
-          width: 48,
-          render: (_, l) => (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={() => removeLine(l)}
-              title="Xóa mặt hàng khỏi đơn"
-              aria-label={`Xóa ${l.productName} khỏi đơn`}
-              style={{ color: 'var(--danger-600)' }}
-            >
-              ×
-            </Button>
-          ),
-        }]
+        key: 'remove',
+        title: '',
+        align: 'center',
+        width: 48,
+        render: (_, l) => (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => removeLine(l)}
+            title="Xóa mặt hàng khỏi đơn"
+            aria-label={`Xóa ${l.productName} khỏi đơn`}
+            style={{ color: 'var(--danger-600)' }}
+          >
+            ×
+          </Button>
+        ),
+      }]
       : []),
     ...(current && current.status !== 'DRAFT'
       ? [{ key: 'receivedQty', title: 'Đã nhận', align: 'right', width: 90, render: (v) => v || 0 }]
       : []),
     ...(receivable
       ? [
-          {
-            key: 'receiveNow',
-            title: 'Nhận lần này',
-            align: 'right',
-            width: 120,
-            render: (_, l) => (
-              <input
-                type="number"
-                min={0}
-                max={remainingOf(l)}
-                className="mp-input mp-qty"
-                value={receiveQty[l.productId] ?? 0}
-                disabled={remainingOf(l) === 0}
-                aria-label={`Số nhận lần này ${l.productName}`}
-                onChange={(e) =>
-                  setReceiveQty((q) => ({
-                    ...q,
-                    [l.productId]: Math.min(remainingOf(l), Math.max(0, Math.floor(Number(e.target.value) || 0))),
-                  }))
-                }
-              />
-            ),
+        {
+          key: 'receiveNow',
+          title: 'Nhận lần này',
+          align: 'right',
+          width: 120,
+          render: (_, l) => (
+            <input
+              type="number"
+              min={0}
+              max={remainingOf(l)}
+              className="mp-input mp-qty"
+              value={receiveQty[l.productId] ?? 0}
+              disabled={remainingOf(l) === 0}
+              aria-label={`Số nhận lần này ${l.productName}`}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setReceiveQty((q) => ({
+                  ...q,
+                  [l.productId]: raw === '' ? '' : Math.max(0, Math.floor(Number(raw) || 0)),
+                }));
+              }}
+              onBlur={(e) => {
+                const raw = e.target.value;
+                setReceiveQty((q) => ({
+                  ...q,
+                  [l.productId]: Math.min(remainingOf(l), Math.max(0, Math.floor(Number(raw) || 0))),
+                }));
+              }}
+            />
+          ),
+        },
+        {
+          key: 'expiry',
+          title: 'Hạn dùng *',
+          width: 155,
+          render: (_, l) => {
+            const rem = remainingOf(l);
+            const qty = Math.min(rem, Math.max(0, Math.floor(Number(receiveQty[l.productId]) || 0)));
+            const needExp = lineNeedsExpiry(l);
+            const missExp = qty > 0 && needExp && !receiveExpiry[l.productId];
+            return (
+              <div>
+                <input
+                  type="date"
+                  className="mp-input"
+                  min={todayStr()}
+                  value={receiveExpiry[l.productId] || ''}
+                  disabled={rem === 0}
+                  style={missExp ? { borderColor: 'var(--danger-600)' } : undefined}
+                  aria-label={`Hạn dùng lô nhận ${l.productName}`}
+                  title={needExp ? 'Bắt buộc nhập hạn sử dụng cho danh mục này' : 'Danh mục này không bắt buộc hạn sử dụng'}
+                  onChange={(e) => setReceiveExpiry((x) => ({ ...x, [l.productId]: e.target.value }))}
+                />
+                {rem > 0 && (
+                  <div className="mp-muted" style={missExp ? { color: 'var(--danger-600)' } : undefined}>
+                    {needExp ? (missExp ? 'Bắt buộc HSD *' : '') : 'Không bắt buộc'}
+                  </div>
+                )}
+              </div>
+            );
           },
-          {
-            key: 'expiry',
-            title: 'Hạn dùng',
-            width: 140,
-            render: (_, l) => (
-              <input
-                type="date"
-                className="mp-input"
-                min={new Date().toISOString().slice(0, 10)}
-                value={receiveExpiry[l.productId] || ''}
-                disabled={remainingOf(l) === 0}
-                aria-label={`Hạn dùng lô nhận ${l.productName}`}
-                title="Không bắt buộc; có hạn thì hệ thống cảnh báo cận date"
-                onChange={(e) => setReceiveExpiry((x) => ({ ...x, [l.productId]: e.target.value }))}
-              />
-            ),
-          },
-        ]
+        },
+      ]
       : []),
   ];
 
@@ -521,7 +573,7 @@ export default function PurchaseOrderPage() {
       <header className="page-header">
         <h1 className="page-title">Đặt hàng nhà cung cấp</h1>
         <span className="page-subtitle">
-          Lập đơn từ đề xuất nhập hàng của AI, gửi nhà cung cấp và nhận hàng vào kho
+          {branchName ? `${branchName} · ` : ''}Lập đơn từ đề xuất nhập hàng của AI, gửi nhà cung cấp và nhận hàng vào kho
         </span>
       </header>
 
@@ -598,6 +650,16 @@ export default function PurchaseOrderPage() {
                       <Button variant="secondary" disabled={busy} onClick={splitByCategory}
                         title="Mỗi danh mục một đơn riêng, tự gán nhà cung cấp bán danh mục đó">
                         Tách ra các đơn theo danh mục
+                      </Button>
+                    )}
+                    {receivable && missingReceiveExpiryLines.length > 0 && (
+                      <Button
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={fillSuggestedReceiveExpiries}
+                        title="Điền hạn sử dụng gợi ý theo từng danh mục cho các mặt hàng đang nhận mà chưa có hạn"
+                      >
+                        Điền HSD gợi ý ({missingReceiveExpiryLines.length})
                       </Button>
                     )}
                     {receivable && (

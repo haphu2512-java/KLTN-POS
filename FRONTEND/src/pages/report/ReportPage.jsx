@@ -389,7 +389,7 @@ export default function ReportPage({
         </div>
 
         {/* View Mode Sub-tabs */}
-        <div style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+        <div className="report-view-tabs" style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
           <button
             type="button"
             className={`report-period-btn ${viewMode === 'charts' ? 'active' : ''}`}

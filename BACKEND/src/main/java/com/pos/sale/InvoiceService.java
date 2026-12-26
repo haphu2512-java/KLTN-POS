@@ -16,6 +16,11 @@ import com.pos.product.Product;
 import com.pos.product.ProductRepository;
 import com.pos.promotion.PromotionService;
 import com.pos.shift.ShiftService;
+import com.pos.stockcount.AdjustmentReason;
+import com.pos.stockcount.StockCount;
+import com.pos.stockcount.StockCountLine;
+import com.pos.stockcount.StockCountRepository;
+import com.pos.stockcount.StockCountStatus;
 import com.pos.user.Role;
 import com.pos.user.User;
 import lombok.RequiredArgsConstructor;
@@ -51,6 +56,7 @@ public class InvoiceService {
     private final LoyaltyService loyaltyService;
     private final PromotionService promotionService;
     private final InvoiceReturnRepository invoiceReturnRepository;
+    private final StockCountRepository stockCountRepository;
 
     /** Số ngày khách được đổi trả (in trên bill). Quá hạn chỉ quản lý hoàn trả được, phải ghi lý do. */
     @Value("${pos.return.days:3}")
@@ -151,8 +157,9 @@ public class InvoiceService {
         Long shiftSessionId = shiftService.resolveShiftForSale(actor, branchId);
 
         BigDecimal discount = req.getDiscount() != null ? req.getDiscount() : BigDecimal.ZERO;
-        if (discount.compareTo(BigDecimal.ZERO) < 0) {
-            throw new BusinessException("INVALID_DISCOUNT", "Giảm giá không được âm");
+        if (discount.compareTo(BigDecimal.ZERO) != 0) {
+            throw new BusinessException("MANUAL_DISCOUNT_DISABLED",
+                    "Không cho phép giảm giá tay; vui lòng áp dụng chương trình khuyến mãi hoặc đổi điểm");
         }
 
         Customer customer = null;
@@ -171,7 +178,7 @@ public class InvoiceService {
                 .customer(customer)
                 .employeeId(actor.getId())
                 .paymentMethod(req.getPaymentMethod())
-                .discount(discount)
+                .discount(BigDecimal.ZERO)
                 .note(req.getNote())
                 .clientRequestId(clientRequestId)
                 .shiftSessionId(shiftSessionId)
@@ -208,7 +215,7 @@ public class InvoiceService {
 
         invoice.setSubtotal(subtotal);
 
-        // Khuyến mãi tính trước tiên, trên tiền hàng; không tính vào hạn mức giảm tay của thu ngân
+        // Khuyến mãi tính trước tiên, trên tiền hàng
         BigDecimal promotionDiscount = BigDecimal.ZERO;
         if (req.getPromotionId() != null) {
             PromotionService.Applied applied = promotionService.applyToInvoice(
@@ -220,39 +227,21 @@ public class InvoiceService {
         }
         BigDecimal afterPromotion = subtotal.subtract(promotionDiscount);
 
-        if (discount.compareTo(afterPromotion) > 0) {
-            throw new BusinessException("INVALID_DISCOUNT", promotionDiscount.signum() > 0
-                    ? "Giảm giá không được lớn hơn tiền hàng sau khuyến mãi"
-                    : "Giảm giá không được lớn hơn tổng tiền hàng");
-        }
-        String discountReason = req.getDiscountReason() != null && !req.getDiscountReason().isBlank()
-                ? req.getDiscountReason().trim() : null;
-        invoice.setDiscountReason(discount.signum() > 0 ? discountReason : null);
-        // Thu ngân giảm vượt hạn mức: phải có lý do và mã duyệt từ PIN quản lý
-        String approvalToken = null;
-        if (approvalService.requiresDiscountApproval(actor, discount, subtotal)) {
-            if (discountReason == null) {
-                throw new BusinessException("DISCOUNT_REASON_REQUIRED", "Nhập lý do giảm giá");
-            }
-            approvalToken = req.getDiscountApprovalToken();
-            invoice.setDiscountApprovedBy(approvalService.checkDiscountApproval(approvalToken, actor, branchId, discount));
-        }
-        // Đổi điểm tính trên số tiền sau khuyến mãi và giảm tay; không tính vào hạn mức giảm của thu ngân
+        // Đổi điểm tính trên số tiền sau khuyến mãi
         LoyaltyPolicy loyalty = loyaltyService.getPolicy();
-        BigDecimal afterDiscount = afterPromotion.subtract(discount);
         if (redeemPoints > 0) {
             if (redeemPoints < loyalty.getMinRedeemPoints()) {
                 throw new BusinessException("INVALID_REDEEM",
                         "Mỗi lần đổi tối thiểu " + loyalty.getMinRedeemPoints() + " điểm");
             }
             int balance = customer.getPoints() != null ? customer.getPoints() : 0;
-            int maxRedeem = loyalty.maxRedeemable(afterDiscount, balance);
+            int maxRedeem = loyalty.maxRedeemable(afterPromotion, balance);
             if (redeemPoints > maxRedeem) {
                 throw new BusinessException("INVALID_REDEEM", "Hóa đơn này chỉ dùng được tối đa " + maxRedeem + " điểm");
             }
         }
         BigDecimal pointsDiscount = loyalty.valueOf(redeemPoints);
-        BigDecimal totalAmount = afterDiscount.subtract(pointsDiscount);
+        BigDecimal totalAmount = afterPromotion.subtract(pointsDiscount);
         invoice.setTotalAmount(totalAmount);
         int earnedPoints = customer != null ? loyalty.pointsEarnedFor(totalAmount) : 0;
         if (customer != null) {
@@ -280,14 +269,6 @@ public class InvoiceService {
             loyaltyService.redeem(customer, saved.getId(), redeemPoints, actor.getId());
             loyaltyService.earn(customer, saved.getId(), earnedPoints, actor.getId());
             saved.setCustomerPointsBalance(customer.getPoints());
-        }
-        approvalService.markUsed(approvalToken);
-        if (discount.signum() > 0) {
-            audit(AuditAction.INVOICE_DISCOUNT, "INVOICE", saved.getId(), branchId,
-                    "Hóa đơn #" + saved.getId() + " giảm tay " + AuditService.money(discount)
-                            + " / tiền hàng " + AuditService.money(subtotal)
-                            + (discountReason != null ? " - lý do: " + discountReason : "")
-                            + (saved.getDiscountApprovedBy() != null ? " (quản lý #" + saved.getDiscountApprovedBy() + " duyệt)" : ""));
         }
         return saved;
     }
@@ -354,6 +335,15 @@ public class InvoiceService {
      */
     @Transactional
     public ReturnResult createReturn(Long id, List<ReturnLine> lines, String reason, String approvalToken, User actor) {
+        return createReturn(id, lines, reason, approvalToken, true, null, actor);
+    }
+
+    @Transactional
+    public ReturnResult createReturn(Long id, List<ReturnLine> lines, String reason, String approvalToken,
+                                     Boolean restockFlag, AdjustmentReason lossReason, User actor) {
+        boolean shouldRestock = !Boolean.FALSE.equals(restockFlag);
+        AdjustmentReason effectiveLossReason = shouldRestock ? null
+                : (lossReason != null ? lossReason : AdjustmentReason.DAMAGED);
         // Khóa dòng hóa đơn để 2 yêu cầu hoàn trả đồng thời không cùng cộng kho
         Invoice invoice = invoiceRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new BusinessException("INVOICE_NOT_FOUND", "Không tìm thấy hóa đơn với ID: " + id));
@@ -422,6 +412,8 @@ public class InvoiceService {
                 .branchId(invoiceBranchId)
                 .paymentMethod(invoice.getPaymentMethod() != null ? invoice.getPaymentMethod() : PaymentMethod.CASH)
                 .reason(cleanReason)
+                .restock(shouldRestock)
+                .lossReason(effectiveLossReason)
                 .createdAt(LocalDateTime.now())
                 .createdBy(actor.getId())
                 .build();
@@ -460,11 +452,56 @@ public class InvoiceService {
             ret.setApprovedBy(approvalService.checkRefundApproval(approvalToken, actor, invoiceBranchId, refund));
         }
 
-        // 4. Cộng lại kho và đánh dấu số lượng đã trả
-        for (Map.Entry<Integer, Integer> e : picked.entrySet()) {
-            InvoiceDetail d = details.get(e.getKey());
-            inventoryService.addStockAtomic(d.getProduct().getId(), invoiceBranchId, e.getValue());
-            d.setReturnedQuantity((d.getReturnedQuantity() != null ? d.getReturnedQuantity() : 0) + e.getValue());
+        // 4. Đánh dấu số lượng đã trả: hàng nguyên vẹn thì cộng lại kho bán; hàng hỏng/hết hạn thì tự ghi hao hụt kiểm kê
+        if (shouldRestock) {
+            for (Map.Entry<Integer, Integer> e : picked.entrySet()) {
+                InvoiceDetail d = details.get(e.getKey());
+                inventoryService.addStockAtomic(d.getProduct().getId(), invoiceBranchId, e.getValue());
+                d.setReturnedQuantity((d.getReturnedQuantity() != null ? d.getReturnedQuantity() : 0) + e.getValue());
+            }
+        } else {
+            LocalDateTime now = LocalDateTime.now();
+            StockCount shrinkageCount = StockCount.builder()
+                    .branchId(invoiceBranchId)
+                    .status(StockCountStatus.APPROVED)
+                    .note(truncateNote("Hao hụt từ hoàn trả HĐ #" + invoice.getId()
+                            + (cleanReason != null ? " - " + cleanReason : "")))
+                    .createdBy(actor.getId())
+                    .createdAt(now)
+                    .submittedAt(now)
+                    .approvedBy(ret.getApprovedBy() != null ? ret.getApprovedBy() : actor.getId())
+                    .approvedAt(now)
+                    .lines(new ArrayList<>())
+                    .build();
+            BigDecimal variance = BigDecimal.ZERO;
+            List<String> lossItems = new ArrayList<>();
+            for (Map.Entry<Integer, Integer> e : picked.entrySet()) {
+                InvoiceDetail d = details.get(e.getKey());
+                int qty = e.getValue();
+                d.setReturnedQuantity((d.getReturnedQuantity() != null ? d.getReturnedQuantity() : 0) + qty);
+                Product prod = d.getProduct();
+                BigDecimal unitCost = prod.getCostPrice() != null ? prod.getCostPrice() : BigDecimal.ZERO;
+                variance = variance.subtract(unitCost.multiply(BigDecimal.valueOf(qty)));
+                shrinkageCount.getLines().add(StockCountLine.builder()
+                        .stockCount(shrinkageCount)
+                        .productId(prod.getId())
+                        .productName(prod.getName())
+                        .barcode(prod.getBarcode())
+                        .systemQty(qty)
+                        .countedQty(0)
+                        .reason(effectiveLossReason)
+                        .unitCost(unitCost)
+                        .build());
+                lossItems.add(prod.getName() + " -" + qty + " (" + effectiveLossReason.getLabel() + ")");
+            }
+            shrinkageCount.setVarianceValue(variance);
+            StockCount savedCount = stockCountRepository.save(shrinkageCount);
+            if (savedCount != null) {
+                ret.setStockCountId(savedCount.getId());
+                audit(AuditAction.STOCK_ADJUSTMENT, "STOCK_COUNT", savedCount.getId(), invoiceBranchId,
+                        "Hao hụt tự động từ hoàn trả HĐ #" + invoice.getId() + ": "
+                                + String.join(", ", lossItems) + " - giá trị " + AuditService.money(variance));
+            }
         }
 
         // 5. Điểm: trả lại điểm đã dùng và thu hồi điểm đã cộng theo tỷ lệ tiền đã hoàn (cộng dồn các lần)
@@ -514,6 +551,8 @@ public class InvoiceService {
         audit(AuditAction.REFUND, "INVOICE", invoice.getId(), invoiceBranchId,
                 "Hóa đơn #" + invoice.getId() + (finalReturn ? " hoàn hết" : " hoàn một phần") + ": " + items
                         + " - hoàn " + AuditService.money(refund)
+                        + (!shouldRestock ? " (không hoàn kho bán, ghi hao hụt " + effectiveLossReason.getLabel()
+                                + (savedReturn.getStockCountId() != null ? " #" + savedReturn.getStockCountId() : "") + ")" : "")
                         + (overdue ? " (quá hạn đổi trả)" : "")
                         + (cleanReason != null ? " - lý do: " + cleanReason : "")
                         + (savedReturn.getApprovedBy() != null ? " (quản lý #" + savedReturn.getApprovedBy() + " duyệt PIN)" : ""));

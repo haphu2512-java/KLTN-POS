@@ -33,9 +33,13 @@ public class StockIn {
     @JoinColumn(name = "supplier_id")
     private Supplier supplier;
 
-    /** Đơn đặt hàng sinh ra phiếu này (nhận hàng theo đơn); null = phiếu nhập tự do ở trang Kho hàng */
+    /** Đơn đặt hàng sinh ra phiếu này (nhận hàng theo đơn); null = phiếu nhập tự do hoặc điều chỉnh kiểm kê */
     @Column(name = "purchase_order_id")
     private Long purchaseOrderId;
+
+    /** Phiếu kiểm kê sinh ra phiếu nhập điều chỉnh này (khi kiểm kê thừa hàng); null với phiếu nhập thường */
+    @Column(name = "stock_count_id")
+    private Long stockCountId;
 
     @Column(name = "employee_id")
     private Long employeeId;

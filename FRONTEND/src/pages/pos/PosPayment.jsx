@@ -12,13 +12,6 @@ export default function PosPayment({
   selectedPromotion = null,
   promotionDiscount = 0,
   onChangePromotion,
-  discount,
-  onChangeDiscount,
-  discountReason = '',
-  onChangeDiscountReason,
-  // Hạn mức thu ngân được tự giảm (null = không giới hạn)
-  discountLimit = null,
-  discountApproverName = null,
   // Đổi điểm (loyaltyPolicy null: chưa tải được quy tắc, ẩn phần đổi điểm)
   loyaltyPolicy = null,
   redeemPoints = 0,
@@ -103,39 +96,6 @@ export default function PosPayment({
               <div className="pos-points-hint">{selectedPromotion.description}</div>
             )}
           </>
-        )}
-
-        <div className="pos-calc-row">
-          <span className="text-muted">Giảm giá</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <input
-              type="number"
-              className="pos-discount-input"
-              value={discount || ''}
-              onChange={(e) => onChangeDiscount(Math.max(0, Number(e.target.value) || 0))}
-              placeholder="0"
-              min="0"
-            />
-            <span className="text-muted" style={{ fontSize: '12px' }}>₫</span>
-          </div>
-        </div>
-
-        {discount > 0 && onChangeDiscountReason && (
-          <input
-            type="text"
-            className="pos-discount-reason"
-            value={discountReason}
-            onChange={(e) => onChangeDiscountReason(e.target.value)}
-            placeholder={discountLimit != null && discount > discountLimit ? 'Lý do giảm giá (bắt buộc)' : 'Lý do giảm giá'}
-            maxLength={255}
-          />
-        )}
-        {discountLimit != null && discount > discountLimit && (
-          <div className={`pos-discount-hint${discountApproverName ? ' is-approved' : ''}`}>
-            {discountApproverName
-              ? `Đã được ${discountApproverName} duyệt`
-              : `Vượt hạn mức ${formatCurrency(discountLimit)}: cần quản lý nhập PIN khi thanh toán`}
-          </div>
         )}
 
         {customer && loyaltyPolicy && onChangeRedeemPoints && (

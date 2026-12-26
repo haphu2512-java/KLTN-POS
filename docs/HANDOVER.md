@@ -90,7 +90,7 @@ Mọi bí mật lấy từ `.env`, không viết cứng trong code. Chi tiết t
 | `DB_PASSWORD`, `DB_ROOT_PASSWORD`, `JWT_SECRET`, `SEED_DEFAULT_PASSWORD` | Bắt buộc. Thiếu là backend / compose dừng ngay và báo tên biến |
 | `JPA_DDL_AUTO=update`, `FLYWAY_ENABLED=false` | Mặc định dev. Môi trường thật: `FLYWAY_ENABLED=true` + `JPA_DDL_AUTO=validate` |
 | `POS_REQUIRE_OPEN_SHIFT=true` | Thu ngân phải mở ca mới bán được |
-| `POS_CASHIER_MAX_DISCOUNT_PERCENT`, `POS_RETURN_DAYS` | Hạn mức giảm giá, số ngày đổi trả (vượt thì cần PIN quản lý) |
+| `POS_RETURN_DAYS` | Số ngày đổi trả (thu ngân hoàn trả cần PIN quản lý) |
 | `ENABLE_AI_ASSISTANT`, `GEMINI_API_KEY` | Tùy chọn. Gemini chỉ đoán loại câu hỏi cho trợ lý; số liệu luôn do backend tính |
 | `SCANNER_REQUIRE_SAME_NETWORK` | Điện thoại phải cùng mạng với máy POS. Chạy backend trong Docker trên chính máy POS sẽ bị chặn (IP 172.x): chạy `mvn spring-boot:run` hoặc tạm đặt `false` |
 | `VITE_VIETQR_*` (FRONTEND/.env) | Tài khoản nhận tiền VietQR (PR #64). Để trống dùng tài khoản mẫu |
@@ -106,12 +106,12 @@ Backend chia theo tính năng trong `BACKEND/src/main/java/com/pos/<module>/`; f
 
 | Nghiệp vụ | Backend | Điểm cần biết |
 |---|---|---|
-| Bán hàng (POS) | `sale/`, `approval/` | Trừ kho nguyên tử, chống gửi trùng bằng `clientRequestId`; giảm giá vượt hạn mức và hoàn trả cần PIN quản lý; trả hàng từng món |
+| Bán hàng (POS) | `sale/`, `approval/` | Trừ kho nguyên tử, chống gửi trùng bằng `clientRequestId`; không cho giảm giá tay (chỉ khuyến mãi/đổi điểm); hoàn trả cần PIN quản lý; trả hàng từng món (hàng hỏng `restock=false` không cộng tồn bán, tự ghi hao hụt kiểm kê `APPROVED`) |
 | Ca làm, két | `shift/`, `staff/` | Lịch ca theo chi nhánh, mở/đóng ca, thu chi, đối soát, duyệt ca lệch tiền |
-| Kho | `inventory/`, `purchase/`, `expiry/` | Phiếu nhập (số lô, hạn dùng), điều chuyển chi nhánh, cảnh báo cận date |
+| Kho | `inventory/`, `purchase/`, `expiry/` | Phiếu nhập (số lô, bắt buộc hạn dùng cho danh mục thực phẩm/tiêu dùng theo `CategoryExpiryRule`), điều chuyển chi nhánh 2 bước In-Transit (bên A xuất → bên B xác nhận nhận đủ/thiếu, thiếu tự ghi hao hụt kiểm kê), cảnh báo cận date |
 | Nhà cung cấp + danh mục | `purchase/` (`SupplierCategoryRule`) | **Quy tắc chung**: NCC chỉ được nhập/đặt đúng danh mục mình bán. Dùng lại `SupplierCategoryRule`, không viết quy tắc riêng |
 | Đơn đặt hàng NCC | `purchaseorder/` | Nháp → Gửi → Nhận (đủ hoặc từng phần, mỗi lần nhận tạo phiếu nhập có `purchase_order_id`) → Hoàn tất/Hủy. Lập từ đề xuất AI, tách đơn theo danh mục, xóa dòng, bắt buộc ngày giao khi gửi (PR #65). Không cho nhận vượt số đặt |
-| Kiểm kê | `stockcount/` | Quét đếm, lý do chênh lệch, quản lý duyệt mới điều chỉnh tồn; báo cáo hao hụt |
+| Kiểm kê | `stockcount/` | Quét đếm, lý do chênh lệch; quản lý duyệt: hàng thiếu trừ xuất hao hụt, hàng thừa tự sinh phiếu nhập kho điều chỉnh (`stock_in.stock_count_id`, lô `KK-#id`, hạn dùng FEFO); báo cáo hao hụt |
 | Dự báo AI | `forecast/` | `ForecastCalculator` (công thức), job 02:00 hằng đêm lưu `forecast_result`. Bản Python ở `AI_FORECAST/` phải cho cùng kết quả (`ForecastParityTest`) |
 | Trợ lý hỏi đáp | `assistant/` | Luật từ khóa trước, Gemini dự phòng chỉ phân loại câu hỏi |
 | Khách hàng, điểm, khuyến mãi | `customer/`, `loyalty/`, `promotion/` | Xem `docs/tich-diem-doi-diem.md` |
@@ -119,7 +119,7 @@ Backend chia theo tính năng trong `BACKEND/src/main/java/com/pos/<module>/`; f
 | Ghép điện thoại | `scanner/` | Ghép bằng QR, kênh `/topic/terminals/{id}/scans` |
 | Bảo mật, chi nhánh | `security/`, `branch/`, `user/`, `auth/` | Chi nhánh nằm trong JWT; đổi chi nhánh phải đăng nhập lại |
 
-Database: schema theo Flyway ở `BACKEND/src/main/resources/db/migration/` (V1 baseline → **V4** `stock_in.purchase_order_id`). ERD và sơ đồ ở thư mục dự án `erd/` và `tai-lieu-kltn/so-do/` (file `.mmd` + `.png`).
+Database: schema theo Flyway ở `BACKEND/src/main/resources/db/migration/` (V1 baseline → **V8** `product_price_history`). ERD và sơ đồ ở thư mục dự án `erd/` và `tai-lieu-kltn/so-do/` (file `.mmd` + `.png`).
 
 ---
 

@@ -99,16 +99,22 @@ class PromotionIntegrationTest {
                 .andExpect(jsonPath("$.data[0].promotionId").value(promoId))
                 .andExpect(jsonPath("$.data[0].discountAmount").value(7200));
 
-        // Bán: server tự tính tiền giảm, cộng thêm giảm tay 800đ
-        JsonNode invoice = data(mvc.perform(post("/api/invoices").header("Authorization", admin)
+        // Bán: giảm tay bị chặn, server chỉ tự tính tiền giảm theo khuyến mãi
+        mvc.perform(post("/api/invoices").header("Authorization", admin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"paymentMethod\":\"CARD\",\"promotionId\":" + promoId + ",\"discount\":800," + cart + "}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("MANUAL_DISCOUNT_DISABLED"));
+
+        JsonNode invoice = data(mvc.perform(post("/api/invoices").header("Authorization", admin)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"paymentMethod\":\"CARD\",\"promotionId\":" + promoId + "," + cart + "}"))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
         assertEquals(96000.0, invoice.get("subtotal").asDouble());
         assertEquals(7200.0, invoice.get("promotionDiscount").asDouble());
         assertEquals("Sữa giảm 10%", invoice.get("promotionName").asText());
-        assertEquals(88000.0, invoice.get("totalAmount").asDouble());
+        assertEquals(88800.0, invoice.get("totalAmount").asDouble());
 
         // Sửa thành chỉ dành cho thành viên: khách lẻ không áp được nữa
         mvc.perform(put("/api/promotions/" + promoId).header("Authorization", admin).contentType(MediaType.APPLICATION_JSON)

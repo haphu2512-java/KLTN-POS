@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Modal, Button, Input } from '../common';
 import { approvalService } from '../../services/approvalService';
 
-/** Quản lý tự đặt/đổi PIN duyệt tại quầy (giảm giá vượt hạn mức của thu ngân) */
+/** Quản lý tự đặt/đổi PIN duyệt tại quầy (hoàn trả hàng cho thu ngân) */
 export default function ApprovalPinModal({ isOpen, onClose }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [pin, setPin] = useState('');
@@ -66,12 +66,12 @@ export default function ApprovalPinModal({ isOpen, onClose }) {
     >
       {done ? (
         <p style={{ margin: 0 }}>
-          Đã lưu PIN. Khi thu ngân giảm giá vượt hạn mức, bạn nhập tài khoản và PIN này ngay trên máy bán hàng để duyệt.
+          Đã lưu PIN. Khi thu ngân hoàn trả hàng cho khách, bạn nhập tài khoản và PIN này ngay trên máy bán hàng để duyệt.
         </p>
       ) : (
         <form id="approval-pin-form" onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)' }}>
-            PIN dùng để duyệt giảm giá vượt hạn mức của thu ngân. Không chia sẻ PIN cho nhân viên.
+            PIN dùng để duyệt hoàn trả hàng cho thu ngân ngay tại quầy. Không chia sẻ PIN cho nhân viên.
           </p>
           <Input
             label="Mật khẩu đăng nhập hiện tại"

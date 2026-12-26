@@ -303,6 +303,14 @@ docker cp data/demo/du_lieu_mau_day_du.sql pos-mysql:/tmp/seed.sql
 docker exec pos-mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" --default-character-set=utf8mb4 pos_inventory < /tmp/seed.sql'
 ```
 
+### Nạp dữ liệu mẫu Nhật ký giá (tùy chọn)
+
+File `data/demo/demo_nhat_ky_gia.sql` tạo lịch sử thay đổi giá vốn và giá bán (`product_price_history`) cho 15 sản phẩm bán chạy (4 mốc liên tiếp trong 90 ngày: `INIT` → `STOCK_IN` → `PRODUCT_UPDATE` → mốc đang áp dụng) và mốc `INIT` cho các sản phẩm còn lại. Script idempotent (chạy lại nhiều lần không bị trùng):
+
+```cmd
+docker exec -i pos-mysql mysql -uroot -proot --default-character-set=utf8mb4 pos_inventory < data\demo\demo_nhat_ky_gia.sql
+```
+
 Chạy mất khoảng 1 phút, cuối cùng in số dòng mẫu của từng bảng và tổng doanh thu. Không cần khởi động lại backend (file xóa cache dự báo).
 
 Dữ liệu sinh ra (khoảng 48.000 hóa đơn, 6,3 tỷ đồng doanh thu):

@@ -8,6 +8,7 @@ import com.pos.branch.BranchRepository;
 import com.pos.common.BusinessException;
 import com.pos.inventory.InventoryService;
 import com.pos.product.Product;
+import com.pos.product.ProductPriceHistoryService;
 import com.pos.product.ProductRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -33,6 +34,10 @@ public class StockInService {
     /** Nhật ký thao tác; để trống trong unit test dựng service bằng tay */
     @Autowired(required = false)
     private AuditService auditService;
+
+    /** Lịch sử giá vốn & giá bán theo khoảng thời gian hiệu lực */
+    @Autowired(required = false)
+    private ProductPriceHistoryService priceHistoryService;
 
     private void audit(AuditAction action, String entityType, Object entityId, Long branchId, String summary) {
         if (auditService != null) auditService.log(action, entityType, entityId, branchId, summary);
@@ -87,6 +92,19 @@ public class StockInService {
      */
     @Transactional
     public StockIn createStockIn(StockInRequest req, Long purchaseOrderId) {
+        return saveStockIn(req, purchaseOrderId, null, true);
+    }
+
+    /**
+     * Tạo phiếu nhập kho điều chỉnh tự động khi duyệt phiếu kiểm kê có mặt hàng đếm dư.
+     * Không bắt buộc nhà cung cấp và giữ nguyên giá vốn danh mục sản phẩm hiện tại.
+     */
+    @Transactional
+    public StockIn createAdjustmentStockIn(StockInRequest req, Long stockCountId) {
+        return saveStockIn(req, null, stockCountId, false);
+    }
+
+    private StockIn saveStockIn(StockInRequest req, Long purchaseOrderId, Long stockCountId, boolean updateCatalogCost) {
         String clientRequestId = req.getClientRequestId() != null && !req.getClientRequestId().isBlank()
                 ? req.getClientRequestId().trim() : null;
         if (clientRequestId != null) {
@@ -113,6 +131,7 @@ public class StockInService {
                 .branch(branch)
                 .supplier(supplier)
                 .purchaseOrderId(purchaseOrderId)
+                .stockCountId(stockCountId)
                 .employeeId(req.getEmployeeId())
                 .note(req.getNote())
                 .clientRequestId(clientRequestId)
@@ -121,6 +140,7 @@ public class StockInService {
                 .build();
 
         BigDecimal totalCost = BigDecimal.ZERO;
+        List<Product> costChangedProducts = new ArrayList<>();
 
         for (StockInRequest.Item itemReq : req.getItems()) {
             Product product = productRepository.findById(itemReq.getProductId())
@@ -131,7 +151,8 @@ public class StockInService {
                 unitCost = BigDecimal.ZERO;
             }
 
-            // 1. Create Detail
+            // 1. Kiểm tra quy tắc hạn sử dụng theo danh mục và tạo chi tiết phiếu nhập
+            CategoryExpiryRule.check(product.getName(), product.getCategory(), itemReq.getExpiryDate());
             StockInDetail detail = StockInDetail.builder()
                     .stockIn(stockIn)
                     .product(product)
@@ -141,9 +162,6 @@ public class StockInService {
                             ? itemReq.getLotNumber().trim() : null)
                     .expiryDate(itemReq.getExpiryDate())
                     .build();
-            if (itemReq.getExpiryDate() != null && itemReq.getExpiryDate().isBefore(java.time.LocalDate.now())) {
-                throw new BusinessException("EXPIRY_IN_PAST", product.getName() + ": hạn sử dụng đã qua, không nhập hàng hết hạn");
-            }
 
             stockIn.getDetails().add(detail);
             totalCost = totalCost.add(unitCost.multiply(BigDecimal.valueOf(itemReq.getQuantity())));
@@ -151,15 +169,30 @@ public class StockInService {
             // 2. Increment Stock in branch inventory atomically
             inventoryService.addStockAtomic(product.getId(), branch.getId(), itemReq.getQuantity());
 
-            // 3. Update latest cost price on product catalog
-            product.setCostPrice(unitCost);
-            productRepository.save(product);
+            // 3. Update latest cost price on product catalog (bỏ qua với phiếu điều chỉnh dư kiểm kê)
+            if (updateCatalogCost) {
+                BigDecimal prevCost = product.getCostPrice();
+                product.setCostPrice(unitCost);
+                productRepository.save(product);
+                if (prevCost == null || prevCost.compareTo(unitCost) != 0) {
+                    costChangedProducts.add(product);
+                }
+            }
         }
 
         stockIn.setTotalCost(totalCost);
         StockIn saved = stockInRepository.save(stockIn);
+        if (priceHistoryService != null) {
+            for (Product p : costChangedProducts) {
+                priceHistoryService.recordChange(p, p.getCostPrice(), p.getSalePrice(),
+                        "STOCK_IN", "Cập nhật giá vốn từ phiếu nhập #" + saved.getId());
+            }
+        }
+        String origin = purchaseOrderId != null
+                ? " (đơn đặt #" + purchaseOrderId + ")"
+                : (stockCountId != null ? " (điều chỉnh kiểm kê #" + stockCountId + ")" : "");
         audit(AuditAction.STOCK_IN, "STOCK_IN", saved.getId(), branch.getId(),
-                "Phiếu nhập #" + saved.getId() + (purchaseOrderId != null ? " (đơn đặt #" + purchaseOrderId + ")" : "") + ": " + saved.getDetails().size() + " mặt hàng, tổng " + AuditService.money(totalCost)
+                "Phiếu nhập #" + saved.getId() + origin + ": " + saved.getDetails().size() + " mặt hàng, tổng " + AuditService.money(totalCost)
                         + (supplier != null ? " - NCC " + supplier.getName() : ""));
         return saved;
     }

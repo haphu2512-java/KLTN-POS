@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Button, Badge, Table } from '../../components/common';
 import { stockCountService } from '../../services/stockCountService';
 import { productService } from '../../services/productService';
@@ -7,6 +7,9 @@ import { formatCurrency, formatDateTime } from '../../utils/formatters';
 import '../../components/layout/ManagePage.css';
 import { useDateRangeFilter } from '../../hooks/useDateRangeFilter';
 import DateRangeFilterBar from '../../components/common/DateRangeFilterBar';
+import { confirmDialog } from '../../components/common/toastStore';
+import { DATA_EVENTS, emitDataChange } from '../../utils/dataEvents';
+import { requiresExpiry } from '../../utils/categoryExpiry';
 
 const STATUS = {
   DRAFT: { label: 'Đang đếm', variant: 'brand' },
@@ -32,7 +35,7 @@ const matchCount = (c, kw) => {
  * Kiểm kê và điều chỉnh tồn kho: nhân viên kho tạo phiếu, quét mã (máy quét USB gõ mã + Enter) để đếm,
  * chọn lý do cho dòng lệch rồi gửi duyệt; quản lý duyệt thì tồn được cộng/trừ đúng phần chênh lệch.
  */
-export default function StockCountPage({ currentUser }) {
+export default function StockCountPage({ currentUser, branchId, branchName }) {
   const canApprove = currentUser?.role === 'ADMIN' || currentUser?.role === 'MANAGER';
   const [counts, setCounts] = useState([]);
   const [current, setCurrent] = useState(null);
@@ -45,6 +48,7 @@ export default function StockCountPage({ currentUser }) {
   const [busy, setBusy] = useState(false);
   const scanRef = useRef(null);
   const location = useLocation();
+  const navigate = useNavigate();
   const openedFromKey = useRef(null);
 
   // Bộ lọc danh sách phiếu bên trái: mặc định hôm nay, phiếu đang đếm / chờ duyệt luôn hiện
@@ -52,16 +56,18 @@ export default function StockCountPage({ currentUser }) {
 
   const loadList = async () => {
     try {
-      setCounts(await stockCountService.list());
+      setCounts(await stockCountService.list(branchId));
     } catch (err) {
       setMessage({ error: true, text: errMsg(err, 'Không tải được danh sách phiếu') });
     }
   };
-  const loadShrinkage = () => stockCountService.shrinkage().then(setShrinkage).catch(() => setShrinkage(null));
+  const loadShrinkage = () =>
+    stockCountService.shrinkage(branchId ? { branchId } : {}).then(setShrinkage).catch(() => setShrinkage(null));
 
   useEffect(() => {
-    // Tải dữ liệu lần đầu
+    // Tải dữ liệu theo chi nhánh đang đăng nhập
     // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCurrent(null);
     loadList();
     loadShrinkage();
     // Mở sẵn phiếu vừa lập từ nơi khác (vd. phiếu hủy hàng hết hạn ở trang Kho)
@@ -76,7 +82,7 @@ export default function StockCountPage({ currentUser }) {
     stockCountService.reasons().then(setReasons).catch(() => {});
     productService.getProducts().then(setProducts).catch(() => {});
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [branchId]);
 
   // Trang được giữ lại khi chuyển màn hình: lần sau được mở kèm phiếu thì tải lại danh sách và mở phiếu đó
   useEffect(() => {
@@ -140,6 +146,7 @@ export default function StockCountPage({ currentUser }) {
         productId: l.productId,
         countedQty: patch.countedQty ?? l.countedQty,
         reason: patch.reason ?? l.reason ?? null,
+        expiryDate: patch.expiryDate !== undefined ? (patch.expiryDate || null) : (l.expiryDate || null),
       })
     );
 
@@ -149,19 +156,98 @@ export default function StockCountPage({ currentUser }) {
       loadList();
       loadShrinkage();
     }
+    return res;
   };
+
+  const productCategory = useMemo(() => new Map(products.map((p) => [p.id, p.category])), [products]);
+  const lineNeedsExpiry = (l) => requiresExpiry(productCategory.get(l.productId));
 
   const lines = useMemo(() => current?.lines || [], [current]);
   const totals = useMemo(() => {
     let value = 0;
     let diffLines = 0;
+    let shortageLines = 0;
+    let shortageQty = 0;
+    let surplusLines = 0;
+    let surplusQty = 0;
     for (const l of lines) {
       const d = l.countedQty - l.systemQty;
       if (d !== 0) diffLines += 1;
+      if (d < 0) {
+        shortageLines += 1;
+        shortageQty += Math.abs(d);
+      } else if (d > 0) {
+        surplusLines += 1;
+        surplusQty += d;
+      }
       value += d * (Number(l.unitCost) || 0);
     }
-    return { value, diffLines };
+    return { value, diffLines, shortageLines, shortageQty, surplusLines, surplusQty };
   }, [lines]);
+
+  const handleApprove = async () => {
+    if (!current) return;
+    if (totals.diffLines === 0) {
+      const ok = await confirmDialog(
+        `Tất cả ${lines.length} mặt hàng trong phiếu #${current.id} đều khớp với tồn hệ thống. Chốt phiếu để lưu biên bản xác nhận kiểm kê?`,
+        { title: 'Chốt phiếu kiểm kê (Khớp tồn)', confirmText: 'Chốt phiếu', cancelText: 'Không' }
+      );
+      if (!ok) return;
+      await act(() => stockCountService.approve(current.id), 'Đã chốt phiếu kiểm kê: tồn kho thực tế khớp sổ sách');
+      return;
+    }
+
+    const missingReason = lines.find((l) => l.countedQty !== l.systemQty && !l.reason);
+    if (missingReason) {
+      setMessage({ error: true, text: `Chọn lý do chênh lệch cho "${missingReason.productName}" trước khi duyệt` });
+      return;
+    }
+    const missingSurplusExpiry = lines.find((l) => l.countedQty - l.systemQty > 0 && lineNeedsExpiry(l) && !l.expiryDate);
+    if (missingSurplusExpiry) {
+      const cat = productCategory.get(missingSurplusExpiry.productId) || '';
+      setMessage({
+        error: true,
+        text: `"${missingSurplusExpiry.productName}" (danh mục "${cat}") đếm dư nên bắt buộc nhập Hạn dùng cho phiếu nhập điều chỉnh`,
+      });
+      return;
+    }
+
+    const summaryParts = [];
+    if (totals.shortageLines > 0) {
+      summaryParts.push(`• Xuất hủy / trừ hao hụt: ${totals.shortageLines} mặt hàng (-${totals.shortageQty} đơn vị)`);
+    }
+    if (totals.surplusLines > 0) {
+      summaryParts.push(`• Tự động lập Phiếu nhập kho điều chỉnh: ${totals.surplusLines} mặt hàng (+${totals.surplusQty} đơn vị)`);
+    }
+    summaryParts.push('Tồn kho trên máy sẽ được đồng bộ về đúng số thực đếm.');
+
+    const ok = await confirmDialog(summaryParts.join('\n'), {
+      title: `Duyệt & đồng bộ phiếu kiểm kê #${current.id}`,
+      confirmText: 'Duyệt & Đồng bộ',
+      cancelText: 'Không',
+    });
+    if (!ok) return;
+
+    const res = await act(() => stockCountService.approve(current.id));
+    if (res) {
+      if (res.adjustmentStockInId) {
+        emitDataChange(DATA_EVENTS.STOCK_IN_CHANGED, {
+          branchId: res.branchId,
+          stockInId: res.adjustmentStockInId,
+        });
+        setMessage({
+          text: `Đã duyệt & đồng bộ tồn kho: tự động lập phiếu nhập kho điều chỉnh #NK-${res.adjustmentStockInId} cho hàng đếm dư`,
+        });
+      } else {
+        setMessage({ text: 'Đã duyệt xuất hao hụt và đồng bộ tồn kho về số thực đếm' });
+      }
+    }
+  };
+
+  const todayMin = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
 
   const lineColumns = [
     {
@@ -189,7 +275,8 @@ export default function StockCountPage({ currentUser }) {
             defaultValue={v}
             key={`${l.productId}-${v}`}
             aria-label={`Số đếm được ${l.productName}`}
-            onBlur={(e) => Number(e.target.value) !== v && setLine(l, { countedQty: Math.max(0, Number(e.target.value) || 0) })}
+            onFocus={(e) => e.target.select()}
+            onBlur={(e) => Number(e.target.value) !== v && setLine(l, { countedQty: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
           />
         ) : (
           v
@@ -226,6 +313,38 @@ export default function StockCountPage({ currentUser }) {
           </select>
         ) : (
           reasons.find((r) => r.value === v)?.label || v || '—'
+        );
+      },
+    },
+    {
+      key: 'expiryDate',
+      title: 'Hạn dùng (hàng dư)',
+      width: 155,
+      render: (v, l) => {
+        const d = l.countedQty - l.systemQty;
+        if (d <= 0) return <span className="mp-muted">—</span>;
+        const needExp = lineNeedsExpiry(l);
+        const missExp = needExp && !v;
+        return editable ? (
+          <div>
+            <input
+              type="date"
+              className="mp-input"
+              min={todayMin}
+              value={v || ''}
+              style={missExp ? { borderColor: 'var(--danger-600)' } : undefined}
+              aria-label={`Hạn dùng hàng dư ${l.productName}`}
+              title={needExp ? 'Bắt buộc nhập hạn dùng cho hàng dư thuộc danh mục này' : 'Tùy chọn: khai hạn dùng cho số hàng thừa'}
+              onChange={(e) => setLine(l, { expiryDate: e.target.value || null })}
+            />
+            <div className="mp-muted" style={missExp ? { color: 'var(--danger-600)' } : undefined}>
+              {needExp ? (missExp ? 'Bắt buộc HSD *' : '') : 'Không bắt buộc'}
+            </div>
+          </div>
+        ) : v ? (
+          new Date(v).toLocaleDateString('vi-VN')
+        ) : (
+          <span className="mp-muted">—</span>
         );
       },
     },
@@ -275,7 +394,7 @@ export default function StockCountPage({ currentUser }) {
       <header className="page-header">
         <h1 className="page-title">Kiểm kê kho</h1>
         <span className="page-subtitle">
-          Đếm hàng thực tế, ghi lý do chênh lệch (hỏng, hết hạn, mất...) và để quản lý duyệt điều chỉnh tồn
+          {branchName ? `${branchName} · ` : ''}Đếm hàng thực tế, ghi lý do chênh lệch (hỏng, hết hạn, mất...) và để quản lý duyệt điều chỉnh tồn
         </span>
       </header>
 
@@ -357,6 +476,16 @@ export default function StockCountPage({ currentUser }) {
                       Tạo bởi {current.createdByName || '—'}
                       {current.approvedByName ? ` · duyệt bởi ${current.approvedByName}` : ''}
                     </span>
+                    {current.adjustmentStockInId && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => navigate('/inventory', { state: { openStockInId: current.adjustmentStockInId } })}
+                        title="Mở phiếu nhập kho điều chỉnh tự sinh từ lượng hàng dư"
+                      >
+                        Phiếu nhập điều chỉnh #NK-{current.adjustmentStockInId} →
+                      </Button>
+                    )}
                   </div>
                   <div className="mp-actions">
                     {editable && (
@@ -367,8 +496,8 @@ export default function StockCountPage({ currentUser }) {
                     )}
                     {canApprove && (current.status === 'SUBMITTED' || current.status === 'DRAFT') && (
                       <Button variant="primary" disabled={busy || lines.length === 0}
-                        onClick={() => act(() => stockCountService.approve(current.id), 'Đã duyệt, tồn kho đã được điều chỉnh')}>
-                        Duyệt điều chỉnh
+                        onClick={handleApprove}>
+                        {totals.diffLines === 0 ? 'Chốt phiếu (Khớp tồn)' : 'Duyệt & Đồng bộ kho'}
                       </Button>
                     )}
                     {(current.status === 'DRAFT' || current.status === 'SUBMITTED') && (

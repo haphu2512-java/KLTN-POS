@@ -14,6 +14,10 @@ import com.pos.product.Product;
 import com.pos.product.ProductRepository;
 import com.pos.promotion.PromotionService;
 import com.pos.shift.ShiftService;
+import com.pos.stockcount.AdjustmentReason;
+import com.pos.stockcount.StockCount;
+import com.pos.stockcount.StockCountRepository;
+import com.pos.stockcount.StockCountStatus;
 import com.pos.user.Role;
 import com.pos.user.User;
 import org.junit.jupiter.api.BeforeEach;
@@ -73,6 +77,9 @@ class InvoiceServiceTest {
     @Mock
     private InvoiceReturnRepository invoiceReturnRepository;
 
+    @Mock
+    private StockCountRepository stockCountRepository;
+
     private InvoiceService invoiceService;
 
     @BeforeEach
@@ -81,7 +88,8 @@ class InvoiceServiceTest {
         LoyaltyService loyaltyService = new LoyaltyService(customerRepository, pointTransactionRepository,
                 new LoyaltyPolicy(BigDecimal.valueOf(10000), BigDecimal.valueOf(1000), BigDecimal.valueOf(50), 10));
         invoiceService = new InvoiceService(invoiceRepository, branchRepository, customerRepository, productRepository,
-                inventoryService, shiftService, approvalService, loyaltyService, promotionService, invoiceReturnRepository);
+                inventoryService, shiftService, approvalService, loyaltyService, promotionService,
+                invoiceReturnRepository, stockCountRepository);
     }
 
     private final User cashier = User.builder().id(7L).username("cashier").role(Role.STAFF).currentBranchId(1L).build();
@@ -134,7 +142,6 @@ class InvoiceServiceTest {
         req.setBranchId(1L);
         req.setCustomerId(1L);
         req.setEmployeeId(1L);
-        req.setDiscount(BigDecimal.valueOf(2000));
         req.setPaymentMethod(PaymentMethod.CASH);
         req.setReceivedAmount(BigDecimal.valueOf(100000));
         req.setItems(List.of(item));
@@ -144,15 +151,15 @@ class InvoiceServiceTest {
         assertNotNull(invoice);
         // Nhân viên lấy từ tài khoản đăng nhập, không lấy employeeId client gửi lên
         assertEquals(7L, invoice.getEmployeeId());
-        // Subtotal = 36000 * 2 = 72000. Total = 72000 - 2000 = 70000.
+        // Subtotal = 36000 * 2 = 72000. Total = 72000.
         assertEquals(BigDecimal.valueOf(72000), invoice.getSubtotal());
-        assertEquals(BigDecimal.valueOf(70000), invoice.getTotalAmount());
-        // Change = 100000 - 70000 = 30000
-        assertEquals(BigDecimal.valueOf(30000), invoice.getChangeAmount());
+        assertEquals(BigDecimal.valueOf(72000), invoice.getTotalAmount());
+        // Change = 100000 - 72000 = 28000
+        assertEquals(BigDecimal.valueOf(28000), invoice.getChangeAmount());
 
         // Verify atomic deduction called for 2 items
         verify(inventoryService).deductStockAtomic(1L, 1L, 2);
-        // Verify atomic customer points updated (+7 points for 70,000 VND)
+        // Verify atomic customer points updated (+7 points for 72,000 VND)
         verify(customerRepository).addPoints(1L, 7);
     }
 
@@ -210,58 +217,23 @@ class InvoiceServiceTest {
     }
 
     @Test
-    @DisplayName("Thu ngân giảm vượt hạn mức: thiếu lý do hoặc mã duyệt thì bị từ chối, không lưu hóa đơn")
-    void testCashierDiscountOverLimitNeedsReasonAndApproval() {
+    @DisplayName("Mọi khoản giảm giá tay (dương hoặc âm) đều bị từ chối ở cả thu ngân và quản lý")
+    void testManualDiscountRejected() {
         when(branchRepository.findById(1L)).thenReturn(Optional.of(Branch.builder().id(1L).build()));
-        when(productRepository.findById(1L)).thenReturn(Optional.of(milk()));
-        when(approvalService.requiresDiscountApproval(eq(cashier), any(), any())).thenReturn(true);
 
-        InvoiceRequest noReason = cashRequest(null, BigDecimal.valueOf(20000), BigDecimal.valueOf(100000));
-        BusinessException ex = assertThrows(BusinessException.class, () -> invoiceService.createInvoice(noReason, cashier));
-        assertEquals("DISCOUNT_REASON_REQUIRED", ex.getCode());
+        BusinessException positiveCashier = assertThrows(BusinessException.class, () -> invoiceService.createInvoice(
+                cashRequest(null, BigDecimal.valueOf(2000), BigDecimal.valueOf(100000)), cashier));
+        assertEquals("MANUAL_DISCOUNT_DISABLED", positiveCashier.getCode());
 
-        InvoiceRequest noToken = cashRequest(null, BigDecimal.valueOf(20000), BigDecimal.valueOf(100000));
-        noToken.setDiscountReason("Khách quen");
-        when(approvalService.checkDiscountApproval(isNull(), eq(cashier), eq(1L), any()))
-                .thenThrow(new BusinessException("DISCOUNT_APPROVAL_REQUIRED", "cần PIN"));
-        ex = assertThrows(BusinessException.class, () -> invoiceService.createInvoice(noToken, cashier));
-        assertEquals("DISCOUNT_APPROVAL_REQUIRED", ex.getCode());
-        verify(invoiceRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("Thu ngân giảm vượt hạn mức có PIN quản lý: lưu lý do, người duyệt và đánh dấu mã đã dùng")
-    void testCashierDiscountWithApproval() {
-        when(branchRepository.findById(1L)).thenReturn(Optional.of(Branch.builder().id(1L).build()));
-        when(productRepository.findById(1L)).thenReturn(Optional.of(milk()));
-        when(invoiceRepository.save(any(Invoice.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(approvalService.requiresDiscountApproval(eq(cashier), any(), any())).thenReturn(true);
-        when(approvalService.checkDiscountApproval("tok", cashier, 1L, BigDecimal.valueOf(20000))).thenReturn(8L);
-
-        InvoiceRequest req = cashRequest(null, BigDecimal.valueOf(20000), BigDecimal.valueOf(100000));
-        req.setDiscountReason("  Hàng móp hộp ");
-        req.setDiscountApprovalToken("tok");
-        Invoice invoice = invoiceService.createInvoice(req, cashier);
-
-        assertEquals(BigDecimal.valueOf(52000), invoice.getTotalAmount());
-        assertEquals("Hàng móp hộp", invoice.getDiscountReason());
-        assertEquals(8L, invoice.getDiscountApprovedBy());
-        verify(approvalService).markUsed("tok");
-    }
-
-    @Test
-    @DisplayName("Giảm giá âm hoặc lớn hơn tổng tiền bị từ chối")
-    void testInvalidDiscountRejected() {
-        when(branchRepository.findById(1L)).thenReturn(Optional.of(Branch.builder().id(1L).build()));
+        BusinessException positiveManager = assertThrows(BusinessException.class, () -> invoiceService.createInvoice(
+                cashRequest(null, BigDecimal.valueOf(2000), BigDecimal.valueOf(100000)), manager));
+        assertEquals("MANUAL_DISCOUNT_DISABLED", positiveManager.getCode());
 
         BusinessException negative = assertThrows(BusinessException.class, () -> invoiceService.createInvoice(
                 cashRequest(null, BigDecimal.valueOf(-1000), BigDecimal.valueOf(100000)), cashier));
-        assertEquals("INVALID_DISCOUNT", negative.getCode());
+        assertEquals("MANUAL_DISCOUNT_DISABLED", negative.getCode());
 
-        when(productRepository.findById(1L)).thenReturn(Optional.of(milk()));
-        BusinessException tooLarge = assertThrows(BusinessException.class, () -> invoiceService.createInvoice(
-                cashRequest(null, BigDecimal.valueOf(80000), BigDecimal.valueOf(100000)), cashier));
-        assertEquals("INVALID_DISCOUNT", tooLarge.getCode());
+        verify(invoiceRepository, never()).save(any());
     }
 
     @Test
@@ -553,5 +525,46 @@ class InvoiceServiceTest {
                 () -> invoiceService.createReturn(23L, null, "Lỗi", null, cashier)).getCode());
         assertEquals("RETURN_REASON_REQUIRED", assertThrows(BusinessException.class,
                 () -> invoiceService.createReturn(23L, null, null, null, manager)).getCode());
+    }
+
+    @Test
+    @DisplayName("Trả hàng hư hỏng (restock=false): không cộng lại tồn kho bán và tự sinh phiếu hao hụt kiểm kê APPROVED")
+    void damagedReturnSkipsRestockAndCreatesShrinkageStockCount() {
+        Invoice inv = twoLineInvoice(24L);
+        inv.getDetails().get(0).getProduct().setCostPrice(BigDecimal.valueOf(20000));
+        when(invoiceRepository.findByIdForUpdate(24L)).thenReturn(Optional.of(inv));
+        when(invoiceRepository.save(any(Invoice.class))).thenAnswer(x -> x.getArgument(0));
+        when(invoiceReturnRepository.save(any(InvoiceReturn.class))).thenAnswer(x -> x.getArgument(0));
+        when(stockCountRepository.save(any(StockCount.class))).thenAnswer(x -> {
+            StockCount sc = x.getArgument(0);
+            sc.setId(99L);
+            return sc;
+        });
+        when(customerRepository.findPointsById(5L)).thenReturn(9);
+        when(customerRepository.deductPointsIfEnough(5L, 2)).thenReturn(1);
+
+        InvoiceService.ReturnResult r = invoiceService.createReturn(24L,
+                List.of(new InvoiceService.ReturnLine(101L, 1)),
+                "Vỡ nắp", null, false, AdjustmentReason.DAMAGED, manager);
+
+        // Không cộng lại tồn kho bán
+        verify(inventoryService, never()).addStockAtomic(anyLong(), anyLong(), anyInt());
+        // Số lượng đã trả vẫn được ghi nhận để không trả trùng
+        assertEquals(1, inv.getDetails().get(0).getReturnedQuantity());
+        // Phiếu hoàn trả gắn liên kết tới phiếu hao hụt tự sinh
+        assertEquals(false, r.invoiceReturn().getRestock());
+        assertEquals(AdjustmentReason.DAMAGED, r.invoiceReturn().getLossReason());
+        assertEquals(99L, r.invoiceReturn().getStockCountId());
+
+        org.mockito.ArgumentCaptor<StockCount> captor = org.mockito.ArgumentCaptor.forClass(StockCount.class);
+        verify(stockCountRepository).save(captor.capture());
+        StockCount sc = captor.getValue();
+        assertEquals(StockCountStatus.APPROVED, sc.getStatus());
+        assertEquals(BigDecimal.valueOf(-20000), sc.getVarianceValue());
+        assertEquals(1, sc.getLines().size());
+        assertEquals(1, sc.getLines().get(0).getSystemQty());
+        assertEquals(0, sc.getLines().get(0).getCountedQty());
+        assertEquals(-1, sc.getLines().get(0).getDifference());
+        assertEquals(AdjustmentReason.DAMAGED, sc.getLines().get(0).getReason());
     }
 }

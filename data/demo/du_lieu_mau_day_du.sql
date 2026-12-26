@@ -245,14 +245,17 @@ UPDATE demo_tmp_prod SET
   launch_week = IF(h_trend BETWEEN 95 AND 98, FLOOR(@demo_days / 7) - 6, 0),
   pack = CASE WHEN price >= 150000 THEN 1 WHEN price >= 50000 THEN 3 ELSE 6 END,
   shelf_days = CASE
-      WHEN cat IN ('Sữa chua', 'Sữa chua uống', 'Tráng miệng') THEN 60
-      WHEN cat IN ('Sữa tươi', 'Sữa hạt, sữa đậu') THEN 150
-      WHEN cat LIKE 'Bánh%' OR cat LIKE 'Kẹo%' OR cat IN ('Socola', 'Tiệc tại gia') THEN 210
-      WHEN cat IN ('Mì ăn liền', 'Hủ tiếu, miến', 'Phở, bún ăn liền', 'Cháo gói, cháo tươi') THEN 180
-      WHEN cat LIKE 'Nước%' OR cat LIKE 'Bia%' OR cat LIKE 'Cà phê%' OR cat LIKE 'Trà%' THEN 300
+      WHEN cat IN ('Giấy vệ sinh & Khăn giấy', 'Màng bọc & Túi rác') THEN NULL
       WHEN cat IN ('Rau lá tươi', 'Rau tươi', 'Củ, quả tươi', 'Trái cây tươi', 'Rau sống & Salad', 'Cá, hải sản tươi',
-                   'Thịt heo', 'Thịt bò', 'Thịt gà, vịt', 'Thịt & Món mặn', 'Trứng gà, vịt, cút') THEN NULL
-      ELSE 540 END;
+                   'Thịt heo', 'Thịt bò', 'Thịt gà, vịt', 'Thịt & Món mặn', 'Trứng gà, vịt, cút', 'Món canh & Lẩu') THEN 40
+      WHEN cat IN ('Sữa chua', 'Sữa chua uống', 'Tráng miệng') THEN 60
+      WHEN cat IN ('Sữa tươi', 'Sữa hạt, sữa đậu', 'Sữa & Bơ') THEN 150
+      WHEN cat LIKE 'Bánh%' OR cat LIKE 'Kẹo%' OR cat IN ('Socola', 'Tiệc tại gia') THEN 210
+      WHEN cat IN ('Mì ăn liền', 'Hủ tiếu, miến', 'Phở, bún ăn liền', 'Cháo gói, cháo tươi', 'Thực phẩm khô') THEN 180
+      WHEN cat LIKE 'Nước%' AND cat NOT IN ('Nước xả vải', 'Nước rửa chén') THEN 300
+      WHEN cat LIKE 'Bia%' OR cat LIKE 'Cà phê%' OR cat LIKE 'Trà%' THEN 300
+      WHEN cat IN ('Hóa mỹ phẩm', 'Dầu gội & Xả tóc', 'Sữa tắm', 'Kem đánh răng', 'Nước xả vải', 'Nước rửa chén', 'Bột giặt & Nước giặt') THEN 730
+      ELSE 365 END;
 
 -- NCC bán danh mục của sản phẩm (NCC có id nhỏ nhất)
 UPDATE demo_tmp_prod p SET sup_id = (SELECT MIN(sc.supplier_id) FROM supplier_category sc WHERE sc.category = p.cat);
@@ -645,10 +648,12 @@ WHERE r.full_return
 
 SET @mx_ret = (SELECT COALESCE(MAX(id), 0) FROM invoice_return);
 INSERT INTO invoice_return (approved_by, branch_id, created_at, created_by, invoice_id, payment_method,
-                            points_returned, points_revoked, reason, refund_amount, shift_session_id)
+                            points_returned, points_revoked, reason, restock, loss_reason, refund_amount, shift_session_id)
 SELECT @mgr, r.bid, r.ret_at, r.emp_id, r.inv_id, r.pm, 0, 0,
        ELT(1 + FLOOR(r.r_reason * 5), 'Hàng lỗi bao bì, móp méo', 'Khách đổi ý, hàng còn nguyên', 'Sản phẩm gần hết hạn',
            'Thu ngân quét nhầm sản phẩm', 'Khách mua trùng'),
+       IF(FLOOR(r.r_reason * 5) IN (0, 2), 0, 1),
+       CASE FLOOR(r.r_reason * 5) WHEN 0 THEN 'DAMAGED' WHEN 2 THEN 'EXPIRED' ELSE NULL END,
        (SELECT SUM(l.qty * l.unit_price) FROM demo_tmp_ret_line l WHERE l.inv_id = r.inv_id), r.sess_id
 FROM demo_tmp_ret r ORDER BY r.ret_at;
 UPDATE demo_tmp_ret r JOIN invoice_return x ON x.id > @mx_ret AND x.invoice_id = r.inv_id SET r.ret_id = x.id;
@@ -877,11 +882,13 @@ UPDATE demo_tmp_po o JOIN stock_in s ON s.id > @mx_si AND s.purchase_order_id = 
 INSERT INTO stock_in_detail (stock_in_id, product_id, quantity, unit_cost, lot_number, expiry_date)
 SELECT o.si_id, l.pid, l.received_qty, l.cost,
        IF(l.shelf_days IS NULL, NULL, CONCAT('L', DATE_FORMAT(o.received_at, '%y%m%d'), '-', l.pid)),
-       IF(l.shelf_days IS NULL, NULL, DATE(o.received_at) + INTERVAL (l.shelf_days - CRC32(CONCAT('ex', o.si_id, l.pid)) % 15) DAY)
+       IF(l.shelf_days IS NULL, NULL, DATE(o.received_at) + INTERVAL GREATEST(5, l.shelf_days - CRC32(CONCAT('ex', o.si_id, l.pid)) % 10) DAY)
 FROM demo_tmp_po_line l JOIN demo_tmp_po o ON o.bid = l.bid AND o.sid = l.sid AND o.w = l.w
 WHERE o.si_id IS NOT NULL AND l.received_qty > 0;
 INSERT INTO stock_in_detail (stock_in_id, product_id, quantity, unit_cost, lot_number, expiry_date)
-SELECT s.id, p.pid, 10 + CRC32(CONCAT('fr', s.id, p.pid)) % 20, p.cost, NULL, NULL
+SELECT s.id, p.pid, 10 + CRC32(CONCAT('fr', s.id, p.pid)) % 20, p.cost,
+       CONCAT('L', DATE_FORMAT(s.created_at, '%y%m%d'), '-', p.pid),
+       DATE(s.created_at) + INTERVAL 35 DAY
 FROM stock_in s JOIN demo_tmp_prod p ON p.cat IN ('Rau lá tươi', 'Rau tươi', 'Củ, quả tươi', 'Rau sống & Salad')
 WHERE s.id > @mx_si AND s.purchase_order_id IS NULL;
 UPDATE stock_in s SET total_cost = (SELECT COALESCE(SUM(d.quantity * d.unit_cost), 0) FROM stock_in_detail d WHERE d.stock_in_id = s.id)
@@ -894,10 +901,11 @@ DELETE s FROM stock_in s WHERE s.id > @mx_si AND NOT EXISTS (SELECT 1 FROM stock
 SET @b_main = (SELECT bid FROM demo_tmp_branch WHERE k = 1);
 SET @b_2    = (SELECT bid FROM demo_tmp_branch WHERE k = 2);
 SET @mx = (SELECT COALESCE(MAX(id), 0) FROM stock_transfer);
-INSERT INTO stock_transfer (client_request_id, created_at, employee_id, from_branch_id, note, product_id, quantity, to_branch_id)
+INSERT INTO stock_transfer (client_request_id, created_at, employee_id, from_branch_id, note, product_id, quantity, to_branch_id, status, received_quantity, received_by, received_at)
 SELECT NULL, TIMESTAMP(@start + INTERVAL n.i DAY, '14:30:00') + INTERVAL k.k * 3 MINUTE, @mgr,
        IF(MOD(n.i, 30) = 15, @b_2, @b_main), 'Điều chuyển bổ sung hàng bán chạy', p.pid, 6 * (1 + MOD(n.i + k.k, 3)),
-       IF(MOD(n.i, 30) = 15, @b_main, @b_2)
+       IF(MOD(n.i, 30) = 15, @b_main, @b_2), 'RECEIVED', 6 * (1 + MOD(n.i + k.k, 3)), @mgr,
+       TIMESTAMP(@start + INTERVAL n.i DAY, '16:30:00') + INTERVAL k.k * 3 MINUTE
 FROM demo_tmp_num n
 JOIN (SELECT 0 AS k UNION ALL SELECT 1 UNION ALL SELECT 2) k
 JOIN (SELECT pid, ROW_NUMBER() OVER (ORDER BY base DESC, pid) AS rk FROM demo_tmp_prod) p ON p.rk = 1 + MOD(n.i * 7 + k.k * 11, 30)
@@ -1024,12 +1032,37 @@ FROM (
   LEFT JOIN inventory inv ON inv.product_id = p.pid AND inv.branch_id = c.bid
 ) z
 WHERE z.rn <= 30;
--- Số tăng thì lý do là đếm nhầm lần trước
-UPDATE stock_count_line l JOIN stock_count c ON c.id = l.stock_count_id AND c.id > @mx_sc
-SET l.reason = 'MISCOUNT' WHERE l.counted_qty > l.system_qty;
+-- Số tăng thì lý do là đếm nhầm lần trước; gán hạn dùng cho dòng đếm dư thuộc danh mục cần HSD
+UPDATE stock_count_line l
+JOIN stock_count c ON c.id = l.stock_count_id AND c.id > @mx_sc
+LEFT JOIN demo_tmp_prod p ON p.pid = l.product_id
+SET l.reason = 'MISCOUNT',
+    l.expiry_date = IF(p.shelf_days IS NULL, NULL, DATE(COALESCE(c.approved_at, c.created_at)) + INTERVAL p.shelf_days DAY)
+WHERE l.counted_qty > l.system_qty;
 UPDATE stock_count c SET variance_value = (
   SELECT COALESCE(SUM((l.counted_qty - l.system_qty) * l.unit_cost), 0) FROM stock_count_line l WHERE l.stock_count_id = c.id)
 WHERE c.id > @mx_sc AND c.status = 'APPROVED';
+
+-- Phiếu kiểm kê đã duyệt có mặt hàng dư: sinh phiếu nhập kho điều chỉnh gắn hai chiều
+SET @mx_si_adj = (SELECT COALESCE(MAX(id), 0) FROM stock_in);
+INSERT INTO stock_in (branch_id, supplier_id, purchase_order_id, stock_count_id, employee_id, total_cost, note, created_at)
+SELECT c.branch_id, NULL, NULL, c.id, c.approved_by,
+       SUM((l.counted_qty - l.system_qty) * l.unit_cost),
+       CONCAT('[DEMO] Nhập điều chỉnh dư kiểm kê #', c.id),
+       c.approved_at
+FROM stock_count c
+JOIN stock_count_line l ON l.stock_count_id = c.id
+WHERE c.id > @mx_sc AND c.status = 'APPROVED' AND l.counted_qty > l.system_qty
+GROUP BY c.id, c.branch_id, c.approved_by, c.approved_at;
+INSERT IGNORE INTO demo_seed_rows SELECT 'stock_in', id FROM stock_in WHERE id > @mx_si_adj;
+INSERT INTO stock_in_detail (stock_in_id, product_id, quantity, unit_cost, lot_number, expiry_date)
+SELECT s.id, l.product_id, l.counted_qty - l.system_qty, l.unit_cost, CONCAT('KK-', s.stock_count_id), l.expiry_date
+FROM stock_in s
+JOIN stock_count_line l ON l.stock_count_id = s.stock_count_id
+WHERE s.id > @mx_si_adj AND l.counted_qty > l.system_qty;
+UPDATE stock_count c
+JOIN stock_in s ON s.id > @mx_si_adj AND s.stock_count_id = c.id
+SET c.adjustment_stock_in_id = s.id;
 
 -- =====================================================================
 -- 17. NHẬT KÝ HỆ THỐNG

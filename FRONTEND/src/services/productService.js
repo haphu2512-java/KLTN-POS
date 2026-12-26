@@ -37,4 +37,15 @@ export const productService = {
     const res = await api.post('/products/barcodes/sync');
     return res?.data !== undefined ? res.data : res;
   },
+
+  /** Nhật ký thay đổi giá vốn & giá bán theo khoảng thời gian hiệu lực */
+  async getPriceHistory({ productId, keyword } = {}) {
+    const res = await api.get('/products/price-history', {
+      params: {
+        productId: productId || undefined,
+        keyword: keyword?.trim() || undefined,
+      },
+    });
+    return Array.isArray(res) ? res : (res?.data || []);
+  },
 };

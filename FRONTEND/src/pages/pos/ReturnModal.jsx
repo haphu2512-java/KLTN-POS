@@ -20,6 +20,8 @@ export default function ReturnModal({ isOpen, onClose, invoiceId, cashierName = 
   const [error, setError] = useState('');
   const [picks, setPicks] = useState({});
   const [reason, setReason] = useState('');
+  const [restock, setRestock] = useState(true);
+  const [lossReason, setLossReason] = useState('DAMAGED');
   const [saving, setSaving] = useState(false);
   const [approvalOpen, setApprovalOpen] = useState(false);
   const [result, setResult] = useState(null);
@@ -35,6 +37,8 @@ export default function ReturnModal({ isOpen, onClose, invoiceId, cashierName = 
     setInfo(null);
     setPicks({});
     setReason('');
+    setRestock(true);
+    setLossReason('DAMAGED');
     setResult(null);
     setPrintMsg('');
     saleService
@@ -65,7 +69,13 @@ export default function ReturnModal({ isOpen, onClose, invoiceId, cashierName = 
     setError('');
     try {
       const items = estimate.lines.map((l) => ({ detailId: l.id, quantity: l.quantity }));
-      const res = await saleService.createReturn(invoice.id, { items, reason: reason.trim(), approvalToken });
+      const res = await saleService.createReturn(invoice.id, {
+        items,
+        reason: reason.trim(),
+        approvalToken,
+        restock,
+        lossReason: restock ? null : lossReason,
+      });
       setResult(res);
       const printed = await printReturnSlip(returnSlipFrom(res.invoice, res.invoiceReturn, cashierName));
       setPrintMsg(printed?.success ? 'Đã gửi lệnh in phiếu hoàn trả.' : `Chưa in được phiếu: ${printed?.error || 'lỗi máy in'}`);
@@ -129,6 +139,11 @@ export default function ReturnModal({ isOpen, onClose, invoiceId, cashierName = 
                 Điểm: trả lại {result.invoiceReturn.pointsReturned || 0}, thu hồi {result.invoiceReturn.pointsRevoked || 0}.
               </div>
             )}
+            <div style={{ fontSize: '13px', color: result.invoiceReturn.restock === false ? 'var(--danger-700, #b91c1c)' : 'var(--text-muted)' }}>
+              {result.invoiceReturn.restock === false
+                ? `Hàng hỏng / không bán lại: không cộng lại tồn kho bán${result.invoiceReturn.stockCountId ? ` (đã tự ghi hao hụt tại phiếu kiểm kê #${result.invoiceReturn.stockCountId})` : ''}.`
+                : 'Hàng còn nguyên vẹn: đã cộng lại vào tồn kho bán.'}
+            </div>
             <div>
               Hóa đơn {code}:{' '}
               {result.invoice.status === 'REFUNDED' ? (
@@ -211,6 +226,49 @@ export default function ReturnModal({ isOpen, onClose, invoiceId, cashierName = 
               <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
                 Tiền hoàn chia đều khuyến mãi, giảm giá và điểm đã dùng theo giá trị món
               </span>
+            </div>
+
+            <div>
+              <span style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: 6 }}>
+                Tình trạng hàng trả về
+              </span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', fontSize: '13px' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                  <input
+                    type="radio"
+                    name="return-disposition"
+                    checked={restock}
+                    onChange={() => setRestock(true)}
+                  />
+                  Còn nguyên vẹn (cộng lại tồn kho bán)
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                  <input
+                    type="radio"
+                    name="return-disposition"
+                    checked={!restock}
+                    onChange={() => setRestock(false)}
+                  />
+                  Hư hỏng / Hết hạn (không hoàn kho, ghi hao hụt kiểm kê)
+                </label>
+              </div>
+              {!restock && (
+                <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, fontSize: '13px' }}>
+                  <label htmlFor="return-loss-reason" style={{ color: 'var(--text-muted)' }}>
+                    Loại hao hụt:
+                  </label>
+                  <select
+                    id="return-loss-reason"
+                    value={lossReason}
+                    onChange={(e) => setLossReason(e.target.value)}
+                    style={{ padding: '4px 8px' }}
+                  >
+                    <option value="DAMAGED">Hư hỏng / móp vỡ</option>
+                    <option value="EXPIRED">Hết hạn sử dụng</option>
+                    <option value="OTHER">Khác</option>
+                  </select>
+                </div>
+              )}
             </div>
 
             <div>

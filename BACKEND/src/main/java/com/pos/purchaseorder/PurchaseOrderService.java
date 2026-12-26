@@ -69,7 +69,7 @@ public class PurchaseOrderService {
     public record ReceiveResult(PurchaseOrder order, StockIn stockIn) {}
 
     public List<PurchaseOrder> list(Long requestedBranchId) {
-        return repository.findRecent(currentUserService.branchForRead(requestedBranchId, true), PageRequest.of(0, 100));
+        return repository.findRecent(currentUserService.branchForRead(requestedBranchId, false), PageRequest.of(0, 100));
     }
 
     public PurchaseOrder get(Long id) {

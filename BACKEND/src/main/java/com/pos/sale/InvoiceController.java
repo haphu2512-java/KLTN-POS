@@ -64,15 +64,22 @@ public class InvoiceController {
 
     @PostMapping("/{id}/returns")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'STAFF')")
-    @Operation(summary = "Hoàn trả từng món / một phần số lượng (items rỗng = trả hết). Thu ngân cần approvalToken từ /api/approvals/refund")
+    @Operation(summary = "Hoàn trả từng món / một phần số lượng (items rỗng = trả hết). "
+            + "restock=false (hàng hỏng/hết hạn) sẽ không cộng tồn bán và tự ghi phiếu hao hụt kiểm kê. "
+            + "Thu ngân cần approvalToken từ /api/approvals/refund")
     public ResponseEntity<ApiResponse<InvoiceService.ReturnResult>> createReturn(@PathVariable Long id,
                                                                                 @RequestBody ReturnRequest req) {
         InvoiceService.ReturnResult result = invoiceService.createReturn(id, req.items(), req.reason(),
-                req.approvalToken(), currentUserService.getCurrentUser());
+                req.approvalToken(), req.restock(), req.lossReason(), currentUserService.getCurrentUser());
         return ResponseEntity.ok(ApiResponse.ok("Đã hoàn trả", result));
     }
 
-    public record ReturnRequest(java.util.List<InvoiceService.ReturnLine> items, String reason, String approvalToken) {}
+    public record ReturnRequest(java.util.List<InvoiceService.ReturnLine> items, String reason, String approvalToken,
+                                Boolean restock, com.pos.stockcount.AdjustmentReason lossReason) {
+        public ReturnRequest(java.util.List<InvoiceService.ReturnLine> items, String reason, String approvalToken) {
+            this(items, reason, approvalToken, null, null);
+        }
+    }
 
     @PostMapping("/{id}/refund")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER')")
