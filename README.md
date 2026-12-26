@@ -29,22 +29,22 @@
 
 ---
 
-## Trạng thái dự án (Cập nhật: 05/11/2026)
+## Trạng thái dự án (Hoàn thành KLTN — Cập nhật: 26/12/2026)
 
 ```
 ✅ XONG   Giai đoạn 0 — Chuẩn bị & Lập kế hoạch
 ✅ XONG   Giai đoạn 1 — Thiết kế hệ thống
 ✅ XONG   Giai đoạn 2 — Module POS (Bán hàng)
-✅ XONG   Giai đoạn 3 — Module Quản lý Kho
+✅ XONG   Giai đoạn 3 — Module Quản lý Kho & Nhật ký giá
 ✅ XONG   Giai đoạn 4 — Đồng bộ đa chi nhánh (WebSocket STOMP)
 ✅ XONG   Giai đoạn 5 — Báo cáo & Dự báo AI
 ✅ XONG   Giai đoạn 6 — Kiểm thử & Mở rộng nghiệp vụ (ca làm, app quét mã, tài khoản)
-✅ XONG   Giai đoạn 6b — Vận hành & bảo mật (sao lưu, nhật ký, trả hàng một phần, kiểm kê, đặt hàng từ AI, hạn dùng, Excel)
-⏳ CẦN   Giai đoạn 7 — Triển khai thử nghiệm thực tế
-⏳ CẦN   Giai đoạn 8 — Hoàn thiện báo cáo đề tài
+✅ XONG   Giai đoạn 6b — Vận hành, bảo mật & hoàn thiện nghiệp vụ (sao lưu, nhật ký, trả hàng phân loại, kiểm kê dư/thiếu, điều chuyển 2 bước, đặt hàng từ AI, hạn dùng, Excel, nhật ký giá)
+✅ XONG   Đóng gói dự án & hoàn thiện khóa luận (KLTN)
+🚀 MỞ RỘNG Triển khai thử nghiệm thực tế tại cửa hàng & các hướng phát triển
 ```
 
-CI (`.github/workflows/ci.yml`) chạy trên mọi PR: `mvn test` cho backend (174 test), `lint + test (Vitest) + build` cho frontend, `expo export` cho mobile và `pytest` cho `AI_FORECAST`.
+CI (`.github/workflows/ci.yml`) chạy trên mọi PR: `mvn -B test` cho backend (**231 test**), `lint + test (27 test Vitest) + build` cho frontend, `expo export` cho mobile và `pytest` cho `AI_FORECAST`.
 
 ---
 
@@ -151,7 +151,7 @@ cd AI_FORECAST && pip install -r requirements-dev.txt && python -m pytest   # xe
 - [x] Thiết kế kiến trúc hệ thống tổng thể
 
 ## Giai đoạn 1 — Thiết kế hệ thống
-- [x] Thiết kế database MySQL 8 (bảng do Hibernate tạo/cập nhật từ entity, `ddl-auto=update`)
+- [x] Thiết kế database MySQL 8 (Flyway migration `V1` → `V8` cho môi trường thật; dev hỗ trợ `ddl-auto=update`)
 - [x] Thiết kế REST API chuẩn hoá theo `ApiResponse<T>` wrapper
 - [x] Spring Security + JWT HS512, chi nhánh đăng nhập lưu trong token
 - [x] Thiết kế UI/UX POS keyboard-first (F1–F9, Esc)
@@ -168,6 +168,8 @@ cd AI_FORECAST && pip install -r requirements-dev.txt && python -m pytest   # xe
 
 ## Giai đoạn 3 — Module Quản lý Kho ✅
 - [x] Quản lý sản phẩm (mã vạch, danh mục, giá vốn, giá bán, đơn vị tính, ảnh), in tem mã vạch
+- [x] Tab **Nhật ký giá** (`PriceHistoryTab.jsx`): tự động ghi nhận lịch sử thay đổi giá vốn và giá bán theo khoảng thời gian hiệu lực (`Từ ngày → đến ngày / Hiện tại`) từ tạo/sửa sản phẩm và nhập kho
+- [x] Khóa giảm giá tay trực tiếp trên hóa đơn POS để đảm bảo an toàn nghiệp vụ (chỉ áp dụng chương trình khuyến mãi hệ thống)
 - [x] Nhập kho `POST /api/stock-in`: phiếu nhập nhiều mặt hàng, cộng tồn kho tự động
 - [x] Lịch sử nhập kho và chi tiết từng phiếu (`StockInDetailModal.jsx`)
 - [x] Điều chuyển hàng giữa chi nhánh theo quy trình 2 bước In-Transit (`StockTransferModal.jsx` + `POST /api/inventory/transfer`, bên B xác nhận nhận đủ/thiếu tại `POST /api/inventory/transfers/{id}/receive`, thiếu tự ghi hao hụt kiểm kê)
@@ -193,7 +195,7 @@ cd AI_FORECAST && pip install -r requirements-dev.txt && python -m pytest   # xe
 ## Giai đoạn 6 — Kiểm thử & Mở rộng nghiệp vụ ✅
 - [x] Unit test JUnit 5 + Mockito và test tích hợp (`mvn test`), pytest cho `AI_FORECAST`, chạy tự động trên CI
 - [x] Dockerfile đa giai đoạn (`maven:3.9-eclipse-temurin-21-alpine` → JRE 21) + `docker-compose.yml`
-- [x] Trang Tài khoản (`StaffPage.jsx`): tạo tài khoản, phân quyền 4 vai trò, phân công chi nhánh, khóa/mở, đổi mật khẩu
+- [x] Trang Tài khoản (`StaffPage.jsx`): tạo tài khoản, phân quyền 3 vai trò (`ADMIN`, `MANAGER`, `STAFF`), phân công chi nhánh, khóa/mở, đổi mật khẩu
 - [x] Ca làm (`ShiftsPage.jsx`): lịch ca theo chi nhánh, xếp ca, mở/đóng ca, thu chi két, đối soát và duyệt ca lệch tiền
 - [x] Đối tác (`PartnerPage.jsx`): khách hàng thân thiết + tích điểm, nhà cung cấp kèm danh mục sản phẩm cung cấp
 - [x] App điện thoại (`MOBILE/`): quét mã gửi vào giỏ của quầy đã ghép, tra giá/tồn kho, hàng đợi ngoại tuyến, gán mã vạch cho sản phẩm
@@ -207,20 +209,14 @@ cd AI_FORECAST && pip install -r requirements-dev.txt && python -m pytest   # xe
 - [x] **Đặt hàng nhà cung cấp từ đề xuất AI:** một nút lập đơn nháp theo đề xuất nhập hàng của dự báo (mỗi nhà cung cấp một đơn, mặt hàng chỉ vào đơn của NCC có bán đúng danh mục; mặt hàng chưa NCC nào bán gom vào đơn chưa chọn NCC), sửa số lượng, gửi, nhận hàng đủ hoặc từng phần; mỗi lần nhận tạo phiếu nhập kho. Khép kín vòng *dự báo → đặt hàng → nhận hàng → tồn kho*
 - [x] **Lô hàng và hạn sử dụng:** bắt buộc khai hạn dùng khi nhập kho / nhận hàng / điều chỉnh kiểm kê dư đối với các danh mục thực phẩm, tươi sống, đồ uống, hóa mỹ phẩm (`CategoryExpiryRule`, miễn cho nhóm vật dụng giấy/nilon/gia dụng); cảnh báo hàng cận date / hết hạn ở trang Kho (giả định bán theo FEFO); lập phiếu hủy hàng hết hạn qua kiểm kê
 - [x] **Xuất báo cáo Excel** (`GET /api/reports/export`, Apache POI)
-- [x] **Kiểm thử frontend** bằng Vitest (tính tiền trả hàng, công thức dự báo, in hóa đơn, phân quyền); **Flyway** (`db/migration/V1__baseline.sql`) cho môi trường thật với `JPA_DDL_AUTO=validate`
+- [x] **Kiểm thử frontend** bằng Vitest (tính tiền trả hàng, công thức dự báo, quy tắc hạn dùng danh mục, in hóa đơn, phân quyền); **Flyway** (`db/migration/V1__baseline.sql` … `V8__product_price_history.sql`) cho môi trường thật với `JPA_DDL_AUTO=validate`
 
-## Giai đoạn 7 — Triển khai thử nghiệm thực tế
-- [ ] Cài đặt & triển khai tại 1 cửa hàng bán lẻ thực tế
-- [ ] Test máy in nhiệt K80 và máy quét mã vạch HID thực tế
-- [ ] Đào tạo nhân viên cửa hàng sử dụng hệ thống
-- [ ] Thu thập phản hồi, sửa lỗi & tối ưu
-
-## Giai đoạn 8 — Hoàn thiện & Báo cáo đề tài
-- [ ] Vẽ ERD hoàn chỉnh → lưu vào `docs/erd.png`
-- [ ] Xuất số liệu MAE/RMSE của mô hình dự báo trên dữ liệu thật (dùng `AI_FORECAST`)
-- [ ] Hoàn thiện tài liệu hướng dẫn sử dụng (user manual)
-- [ ] Viết báo cáo khóa luận (SRS, thiết kế, cài đặt, kiểm thử, kết quả)
-- [ ] Chuẩn bị slide & demo bảo vệ đề tài
+## Hướng phát triển tiếp theo (Sau KLTN)
+- Triển khai thử nghiệm thực tế tại cửa hàng bán lẻ, kiểm thử máy in nhiệt K80 và máy quét mã vạch HID trên nhiều dòng thiết bị.
+- Hỗ trợ hàng đợi đồng bộ hóa đơn ngoại tuyến (offline queue) trên máy POS desktop.
+- Theo dõi tồn kho chi tiết theo từng lô hàng xuất bán (thay vì suy luận FEFO từ tổng tồn).
+- Hỗ trợ quy đổi đa đơn vị tính (ví dụ: thùng → lốc → lon, tự động xé lẻ khi bán).
+- Tự động sao lưu database lên lưu trữ đám mây ngoài máy chủ.
 
 ---
 
@@ -250,7 +246,9 @@ cd AI_FORECAST && pip install -r requirements-dev.txt && python -m pytest   # xe
 ├── MOBILE/         # Expo / React Native
 ├── AI_FORECAST/    # Python: kiểm chứng mô hình dự báo
 ├── AI_for_POS.md   # Tài liệu module dự báo AI
-├── data/bhx/       # Dữ liệu 1.949 sản phẩm Bách Hóa Xanh: file SQL nạp sẵn, dữ liệu thô, script lấy dữ liệu
+├── data/
+│   ├── bhx/        # Dữ liệu 1.949 sản phẩm Bách Hóa Xanh: file SQL nạp sẵn, dữ liệu thô, script lấy dữ liệu
+│   └── demo/       # Dữ liệu mẫu ~6 tháng (du_lieu_mau_day_du.sql) & lịch sử giá (demo_nhat_ky_gia.sql)
 ├── docs/           # Tài liệu nghiệp vụ
 ├── scripts/backup/ # Sao lưu / khôi phục MySQL
 └── docker-compose.yml, .env.example
@@ -272,7 +270,7 @@ BACKEND/src/main/java/com/pos/
 ├── forecast/     # ForecastCalculator (công thức), ForecastService (job đêm, cache), ForecastController
 ├── inventory/    # Inventory, InventoryController, InventoryService (trừ/cộng kho nguyên tử, điều chuyển)
 ├── loyalty/      # Tích điểm, đổi điểm, sổ điểm
-├── product/      # Product, ProductController, ProductService
+├── product/      # Product, ProductController, ProductService, ProductPriceHistory (nhật ký giá)
 ├── promotion/    # Chương trình khuyến mãi
 ├── purchase/     # StockIn (kèm số lô, hạn dùng), StockInService, Supplier, SupplierService
 ├── purchaseorder/# Đơn đặt hàng nhà cung cấp (lập từ đề xuất AI, gửi, nhận hàng)
@@ -302,7 +300,7 @@ FRONTEND/
     ├── pages/
     │   ├── auth/         # LoginPage
     │   ├── pos/          # PosPage, giỏ hàng, thanh toán, VietQR, khách hàng, ca, ghép điện thoại
-    │   ├── inventory/    # InventoryPage, nhập kho (số lô, hạn dùng), điều chuyển, in tem, hàng cận date
+    │   ├── inventory/    # InventoryPage, nhập kho (số lô, hạn dùng), điều chuyển 2 bước, nhật ký giá, in tem, hàng cận date
     │   ├── stockcount/   # StockCountPage (kiểm kê, duyệt điều chỉnh, hao hụt)
     │   ├── purchaseorder/# PurchaseOrderPage (đơn đặt hàng nhà cung cấp)
     │   ├── forecast/     # ForecastPage (dự báo + đề xuất nhập hàng + lập đơn đặt hàng)
@@ -386,12 +384,12 @@ Mọi API (trừ đăng nhập và `/api/scanner/ping`) cần header `Authorizat
 ### Purchase orders, kiểm kê, hạn dùng
 | Method | Endpoint | Mô tả |
 |--------|----------|-------|
-| GET / POST | `/api/purchase-orders` | Danh sách / tạo đơn đặt hàng tay |
+| GET / POST | `/api/purchase-orders` | Danh sách (mặc định chi nhánh đang đăng nhập) / tạo đơn đặt hàng tay |
 | POST | `/api/purchase-orders/from-forecast?days=` | Lập đơn nháp từ đề xuất AI, mỗi nhà cung cấp một đơn theo danh mục NCC bán |
 | POST | `/api/purchase-orders/{id}/split-by-category` | Tách đơn nháp thành nhiều đơn, mỗi đơn một danh mục, tự gán NCC bán danh mục đó |
 | PUT | `/api/purchase-orders/{id}` | Sửa đơn nháp (NCC, số lượng, đơn giá, ngày giao) |
 | POST | `/api/purchase-orders/{id}/send`, `/receive`, `/cancel` | Gửi đơn, nhận hàng (đủ hoặc từng phần, tạo phiếu nhập), hủy |
-| GET / POST | `/api/stock-counts` | Danh sách / tạo phiếu kiểm kê |
+| GET / POST | `/api/stock-counts` | Danh sách (mặc định chi nhánh đang đăng nhập) / tạo phiếu kiểm kê |
 | PUT / DELETE | `/api/stock-counts/{id}/lines[/{productId}]` | Ghi số đếm (quét mã cộng dồn), lý do chênh lệch |
 | POST | `/api/stock-counts/{id}/submit`, `/approve`, `/cancel` | Gửi duyệt, quản lý duyệt (điều chỉnh tồn), hủy |
 | GET | `/api/stock-counts/shrinkage?from=&to=` | Hao hụt theo lý do |
